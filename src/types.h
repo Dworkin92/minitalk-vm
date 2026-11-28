@@ -1,6 +1,3 @@
-//============================================================
-// Fichier : types.h
-//============================================================
 #ifndef TYPES_H
 #define TYPES_H
 
@@ -20,6 +17,8 @@ typedef Value Register[NUM_REGISTERS];
 #define OP_JUMP     5
 #define OP_JUMP_IF  6
 #define OP_PRINT    7
+#define OP_DIV      8   // v0.4 : division entiere (troncature vers zero)
+#define OP_MOD      9   // v0.4 : reste de la division entiere (C99)
 
 // ---- Instruction compacte : 64 bits (D2 revisee, v0.2) ----
 //
@@ -51,3 +50,4 @@ static inline int64_t ins_imm(Instruction i) {
 #define INS_IMM(i) ins_imm(i)
 
 #endif
+

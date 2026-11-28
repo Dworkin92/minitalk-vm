@@ -108,16 +108,18 @@ typedef uint64_t Instruction;   // un mot de 64 bits
 ### 4.3 Opcodes (v0.1)
 
 
-| Opcode       | Valeur | Sémantique                             |
-| ------------ | ------ | -------------------------------------- |
-| `OP_HALT`    | 0      | fin d'exécution                        |
-| `OP_LOAD`    | 1      | `R[reg1] = immediate`                  |
-| `OP_ADD`     | 2      | `R[reg1] = R[reg2] + R[reg3]`          |
-| `OP_SUB`     | 3      | `R[reg1] = R[reg2] - R[reg3]`          |
-| `OP_MUL`     | 4      | `R[reg1] = R[reg2] * R[reg3]`          |
-| `OP_JUMP`    | 5      | `ip = immediate`                       |
-| `OP_JUMP_IF` | 6      | `si R[reg1] == 0 alors ip = immediate` |
-| `OP_PRINT`   | 7      | affiche `R[reg1]`                      |
+| Opcode       | Valeur | Sémantique                                                                                                     |
+| ------------ | ------ | -------------------------------------------------------------------------------------------------------------- |
+| `OP_HALT`    | 0      | fin d'exécution                                                                                                |
+| `OP_LOAD`    | 1      | `R[reg1] = immediate`                                                                                          |
+| `OP_ADD`     | 2      | `R[reg1] = R[reg2] + R[reg3]`                                                                                  |
+| `OP_SUB`     | 3      | `R[reg1] = R[reg2] - R[reg3]`                                                                                  |
+| `OP_MUL`     | 4      | `R[reg1] = R[reg2] * R[reg3]`                                                                                  |
+| `OP_JUMP`    | 5      | `ip = immediate`                                                                                               |
+| `OP_JUMP_IF` | 6      | `si R[reg1] == 0 alors ip = immediate`                                                                         |
+| `OP_PRINT`   | 7      | affiche `R[reg1]`                                                                                              |
+| `OP_DIV`     | 8      | `R[reg1] = R[reg2] / R[reg3]` — division entière, troncature vers zéro (C99) ; diviseur 0 → diagnostic + arrêt |
+| `OP_MOD`     | 9      | `R[reg1] = R[reg2] % R[reg3]` — reste C99 (signe du dividende) ; diviseur 0 → diagnostic + arrêt               |
 
 
 ### 4.4 Types d'objets (`ObjectType`, 1 octet)

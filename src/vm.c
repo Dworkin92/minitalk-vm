@@ -1,6 +1,3 @@
-//============================================================
-// Fichier : vm.c
-//============================================================
 #include "vm.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +53,26 @@ void vm_run(VM* vm) {
                     value_as_int(vm->registers[reg2]) *
                     value_as_int(vm->registers[reg3]));
                 break;
+            case OP_DIV: {
+                int64_t d = value_as_int(vm->registers[reg3]);
+                if (d == 0) {
+                    fprintf(stderr, "vm: division par zero\n");
+                    exit(1);
+                }
+                vm->registers[reg1] = value_int(
+                    value_as_int(vm->registers[reg2]) / d);
+                break;
+            }
+            case OP_MOD: {
+                int64_t d = value_as_int(vm->registers[reg3]);
+                if (d == 0) {
+                    fprintf(stderr, "vm: modulo par zero\n");
+                    exit(1);
+                }
+                vm->registers[reg1] = value_int(
+                    value_as_int(vm->registers[reg2]) % d);
+                break;
+            }
             case OP_JUMP:
                 vm->ip = (size_t)INS_IMM(word);
                 break;
@@ -74,3 +91,4 @@ void vm_run(VM* vm) {
         }
     }
 }
+

@@ -335,6 +335,32 @@ static void test_free_list_exact_fit(void) {
     heap_free(heap);
 }
 
+
+// 16. Division et modulo entiers (semantique C99 : troncature vers zero)
+static void test_div_mod(void) {
+    VM* vm = vm_new();
+    Instruction program[] = {
+        /* 0 */ INST_LOAD(1, 20),    // R1 = 20
+        /* 1 */ INST_LOAD(2, 6),     // R2 = 6
+        /* 2 */ INST_DIV(3, 1, 2),   // R3 = 20 / 6  = 3
+        /* 3 */ INST_MOD(4, 1, 2),   // R4 = 20 % 6  = 2
+        /* 4 */ INST_LOAD(5, -20),   // R5 = -20
+        /* 5 */ INST_DIV(6, 5, 2),   // R6 = -20 / 6 = -3 (troncature)
+        /* 6 */ INST_MOD(7, 5, 2),   // R7 = -20 % 6 = -2 (signe du dividende)
+        /* 7 */ INST_LOAD(9, 1),     // R9 = 1
+        /* 8 */ INST_DIV(8, 2, 9),   // R8 = 6 / 1   = 6
+        /* 9 */ INST_HALT
+    };
+    vm_load_bytecode(vm, program, sizeof(program) / sizeof(Instruction));
+    vm_run(vm);
+    CHECK(vm->registers[3] == value_int(3), "20 / 6 doit valoir 3");
+    CHECK(vm->registers[4] == value_int(2), "20 % 6 doit valoir 2");
+    CHECK(vm->registers[6] == value_int(-3), "-20 / 6 doit valoir -3 (C99)");
+    CHECK(vm->registers[7] == value_int(-2), "-20 % 6 doit valoir -2 (C99)");
+    CHECK(vm->registers[8] == value_int(6), "6 / 1 doit valoir 6");
+    vm_free(vm);
+}
+
 void run_all_tests(void) {
     printf("--- Debut des tests ---\n");
     printf("sizeof(ChunkHeader)=%zu sizeof(Value)=%zu sizeof(Instruction)=%zu\n",
@@ -354,6 +380,7 @@ void run_all_tests(void) {
     RUN_TEST(test_free_list_bump_rewind);
     RUN_TEST(test_free_list_reuse_midpage);
     RUN_TEST(test_free_list_exact_fit);
+    RUN_TEST(test_div_mod);
     printf("--- %d tests OK ---\n", tests_run);
 }
 

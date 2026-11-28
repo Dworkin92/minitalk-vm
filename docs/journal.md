@@ -7,7 +7,7 @@
 
 ## Réalisé (état courant)
 
-**v0.4 — sweep réel / free-list, 15 tests OK** *(validé sur MinGW le 28/11/2026 ; le heap libère et réutilise réellement la mémoire)*
+**v0.4 — sweep réel / free-list + OP\_DIV/OP\_MOD, 16 tests OK** *(validé sur MinGW le 28/11/2026 ; le heap libère et réutilise réellement la mémoire, arithmétique entière complète)*
 
 **v0.3 — NaN-boxing des valeurs, 12 tests OK** *(validé sur MinGW le 31/10/2026 ; `Value` = 64 bits taggués, GC à test de tag O(1))*
 
@@ -26,6 +26,8 @@
 ---
 
 ## Historique
+
+- **Complément v0.4 (suite de séance)** : ajout de **`OP_DIV`/`OP_MOD`** (opcodes 8/9, repérés par Jean-Marc en relisant `types.h` — il manquaient à côté d'ADD/SUB/MUL). Sémantique C99 : division entière tronquée vers zéro (`-20/6 = -3`), reste au signe du dividende (`-20%6 = -2`) ; **diviseur nul → diagnostic + `exit(1)`** (pas d'infini IEEE, même choix strict que MiniTalk ; les exceptions viendront avec la fenêtre D8). Fichiers modifiés : `types.h`, `vm.c`, `utils.h`, `test.c` (nouveau test 16 `test_div_mod` : positifs, négatifs, borne `6/1`). **16 tests au total.** ✅ *Validé sur MinGW le 28/11 au soir : 16/16 OK (après correction d'un bug dans mon propre test — opérandes inversés dans `INST_DIV(8, 2, 1)` : les arguments sont des numéros de registres, pas des constantes ; le diviseur 1 est maintenant chargé explicitement dans R9).*
 
 ### Samedi 28 novembre 2026 (v0.4 : sweep réel / free-list)
 
