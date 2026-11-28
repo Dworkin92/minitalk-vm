@@ -1,6 +1,3 @@
-//============================================================
-// Fichier : memory.h
-//============================================================
 #ifndef MEMORY_H
 #define MEMORY_H
 
@@ -45,6 +42,11 @@ typedef struct MemoryPage {
     uint8_t* start;
     uint8_t* end;
     uint8_t* free_ptr;
+    // v0.4 : free-list de la page. Les chunks libres y sont chaines
+    // par leur premier mot de donnees (*(ChunkHeader**)(h+1)). Le header
+    // des chunks libres garde sa taille TOTALE (D3) : le parcours
+    // sequentiel h += h->size reste coherent pour tous les outils.
+    ChunkHeader* free_list;
 } MemoryPage;
 
 typedef struct MemoryZone {
@@ -62,6 +64,8 @@ Heap*  heap_init(void);
 void   heap_free(Heap* heap);
 
 // Alloue un chunk. Retourne NULL si size > PAGE_SIZE - sizeof(ChunkHeader).
+// v0.4 : reutilise d'abord les chunks libres de la free-list (premier
+// ajuste, avec scission du reliquat), puis retombe sur le bump-pointer.
 void*  heap_alloc(Heap* heap, MemoryZone* zone, size_t size, ObjectType type);
 
 // Verifie qu'un pointeur brut est une donnee du heap.
@@ -69,7 +73,10 @@ void*  heap_alloc(Heap* heap, MemoryZone* zone, size_t size, ObjectType type);
 bool   heap_is_ptr(const Heap* heap, const void* ptr);
 
 // GC mark-and-sweep : les valeurs sont des Value NaN-boxes,
-// seuls les TAG_PTR sont suivis (test O(1), plus de garde-fou O(chunks)).
+// seuls les TAG_PTR sont suivis (test O(1)).
+// v0.4 : le sweep LIBERE REELLEMENT la memoire (free-list + fusion des
+// chunks morts adjacents + rembobinage du bump quand un run touche le
+// sommet). Toute donnee vivante doit etre racine ou atteignable.
 void   gc_mark(Heap* heap, Value v);
 void   gc_mark_roots(Heap* heap, const Value* roots, size_t root_count);
 void   gc_sweep(Heap* heap);

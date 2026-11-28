@@ -6,16 +6,16 @@
 ## 1. Objectifs
 
 
-| Caractéristique                             | Statut v0.1                                     | Cible (D8)                                                                                           |
-| ------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Instructions **fixes**, taille déterministe | ✅ 16 octets                                     | idem d'abord, puis **encodage compact 64 bits** (révision D2)                                        |
-| Pages mémoire de **16 Mo**                  | ✅                                               | inchangé                                                                                             |
-| **Registres**                               | ✅ 32 registres universels                       | ⬜ remplacés par **fenêtre de 16 slots** par appel (opérande 4 bits) + `LOAD_EXT`/`STORE_EXT` au-delà |
-| Value 64 bits avec **NaN-boxing**           | ✅ v0.3 (31/10/2026, 12/12 tests)                | inchangé                                                                                             |
-| Objets alloués dans le **heap**             | ✅ (chunks dans des pages)                       | inchangé                                                                                             |
-| **Constant pool**                           | ⬜ zone réservée (`constant_zone`), pas d'opcode | inchangé                                                                                             |
-| Modèle d'exécution                          | ✅ registres simples (noyau de base)             | ⬜ **hybride pile/registres inspiré de Lua 5** (fenêtre de registres, §10)                            |
-| **GC mark-and-sweep**                       | ✅ phase mark + sweep (libération réelle ⬜)      | racines = pile d'exécution (au lieu des registres)                                                   |
+| Caractéristique                             | Statut v0.1                                       | Cible (D8)                                                                                           |
+| ------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Instructions **fixes**, taille déterministe | ✅ 16 octets                                       | idem d'abord, puis **encodage compact 64 bits** (révision D2)                                        |
+| Pages mémoire de **16 Mo**                  | ✅                                                 | inchangé                                                                                             |
+| **Registres**                               | ✅ 32 registres universels                         | ⬜ remplacés par **fenêtre de 16 slots** par appel (opérande 4 bits) + `LOAD_EXT`/`STORE_EXT` au-delà |
+| Value 64 bits avec **NaN-boxing**           | ✅ v0.3 (31/10/2026, 12/12 tests)                  | inchangé                                                                                             |
+| Objets alloués dans le **heap**             | ✅ (chunks dans des pages)                         | inchangé                                                                                             |
+| **Constant pool**                           | ⬜ zone réservée (`constant_zone`), pas d'opcode   | inchangé                                                                                             |
+| Modèle d'exécution                          | ✅ registres simples (noyau de base)               | ⬜ **hybride pile/registres inspiré de Lua 5** (fenêtre de registres, §10)                            |
+| **GC mark-and-sweep**                       | ✅ mark O(1) + sweep réel v0.4 (28/11/2026, 15/15) | racines = pile d'exécution (au lieu des registres)                                                   |
 
 
 ## 2. Vue d'ensemble
@@ -172,7 +172,7 @@ Chaque zone est un **tableau de 1024 pointeurs de pages** (`pages[1024]`), allou
 
 - **Racines** : passées explicitement (`gc_collect(heap, roots, n)`, racines = `Value` NaN-boxés). À terme : pile d'exécution.
 - **`gc_mark`** (v0.3) : prend un `Value` et ne suit **que les `TAG_PTR`** — test de tag **O(1)**, sans parcours du heap. Le garde-fou `heap_is_ptr` (D5) est retiré du chemin du GC (conservé pour tests/debug).
-- **`gc_sweep`** : parcourt les chunks (`h += h->size`), remet `marked` à 0. ⚠️ Le sweep **ne libère pas encore** réellement : la mémoire n'est pas réutilisée (free-list à venir).
+- **`gc_sweep`** (v0.4, validée le 28/11/2026 : 15/15 tests, MinGW) : le sweep **libère réellement** la mémoire. Une passe séquentielle par page (`h += h->size`) : les runs de chunks morts adjacents **fusionnent** en un seul chunk libre ; un run qui touche le sommet **rembobine** `free_ptr` ; un run en milieu de page entre en **free-list** (chaînage par le premier mot de données, aucun champ header ajouté). La free-list est **reconstruite à chaque sweep** (sinon entrées périmées → chevauchements). Allocation : free-list d'abord (premier ajuste + scission du reliquat ≥ 16 o), puis bump-pointer. Conséquence : `gc_mark` traverse les `OBJ_CODE` (sinon le bytecode non racine serait écrasé).
 - Typage des valeurs : aucun coût résiduel — le discriminateur entiers/pointeurs est un simple test de bits (leçon du `0xC0000005` réglée à la racine).
 
 ## 6. Bytecode comme objet
@@ -207,9 +207,10 @@ Aucun `malloc` hors heap pour le code : libération unique via `heap_free()`. La
 
 ## 8. Limitations connues (v0.1)
 
-- Sweep non destructif : pas de réutilisation mémoire (free-list à implémenter).
+- ~~Sweep non destructif~~ ✅ réglé en v0.4 (free-list + fusion + rembobinage, 15/15 tests).
 - Pas de `CALL`/`RETURN`, pas de pile de frames *(→ chantier D8, §10)*.
 - Pas de constant pool actif, pas de dispatch dynamique, pas d'opérations sur les doubles dans le bytecode.
+- Fragmentation possible entre free-list et bump : un run libre adjacent au sommet n'est pas « re-rembobiné » (limite assumée, disparaîtra si besoin).
 
 ## 9. Feuille de route (ordre logique, révisé le 31/10/2026)
 

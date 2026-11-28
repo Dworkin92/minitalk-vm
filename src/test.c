@@ -1,6 +1,3 @@
-//============================================================
-// Fichier : test.c
-//============================================================
 #include "vm.h"
 #include "loader.h"
 #include "utils.h"
@@ -267,6 +264,77 @@ static void test_loop_bytecode(void) {
     vm_free(vm);
 }
 
+
+// 13. Free-list : rembobinage du bump quand le chunk mort touche le sommet
+static void test_free_list_bump_rewind(void) {
+    Heap* heap = heap_init();
+    char* a = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* b = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    strcpy(a, "garde");
+    MemoryPage* p1 = heap->object_zone.pages[0];
+    uint8_t* top_avant = p1->free_ptr;
+
+    Value roots[] = { value_ptr(a) };
+    gc_collect(heap, roots, 1);   // b est mort ET touche le sommet
+    CHECK(p1->free_ptr < top_avant, "le sommet doit etre rembobine");
+    CHECK(strcmp(a, "garde") == 0, "le survivant ne doit pas etre corrompu");
+
+    char* b2 = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    CHECK(b2 == b, "le chunk rembobine doit etre reutilise tel quel");
+    CHECK(heap->object_zone.page_count == 1, "toujours une seule page");
+    heap_free(heap);
+}
+
+// 14. Free-list : reuse d'un chunk libere en milieu de page (avec fusion)
+static void test_free_list_reuse_midpage(void) {
+    Heap* heap = heap_init();
+    char* a = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* b = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* c = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* d = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    strcpy(a, "aaaa");
+    strcpy(d, "dddd");
+
+    Value roots[] = { value_ptr(a), value_ptr(d) };
+    gc_collect(heap, roots, 2);   // b et c morts, adjacents -> run fusionne
+
+    char* e = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    CHECK(e == b, "le debut du run fusionne doit etre reutilise");
+    char* f = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    CHECK(f == c, "le reliquat de la scission doit etre reutilise");
+    CHECK(heap->object_zone.page_count == 1, "pas de nouvelle page attendue");
+    CHECK(strcmp(a, "aaaa") == 0 && strcmp(d, "dddd") == 0,
+          "les survivants ne doivent pas etre corrompus");
+    heap_free(heap);
+}
+
+// 15. Free-list : exact fit dans un run fusionne, sans nouveau bump
+static void test_free_list_exact_fit(void) {
+    Heap* heap = heap_init();
+    char* a = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* b = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* c = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* d = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+    char* e = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
+
+    Value roots[] = { value_ptr(a), value_ptr(e) };
+    gc_collect(heap, roots, 2);   // b,c,d morts -> run fusionne de 72 octets
+
+    MemoryPage* p1 = heap->object_zone.pages[0];
+    uint8_t* top_avant = p1->free_ptr;
+    char* big = heap_alloc(heap, &heap->object_zone, 64, OBJ_STRING);
+    // 8 (header) + 64 (donnees) = 72 : exact fit dans le run fusionne
+    CHECK(big == b, "l'exact fit doit reprendre la zone fusionnee");
+    CHECK(p1->free_ptr == top_avant, "le sommet ne doit pas avoir bouge");
+    CHECK(heap->object_zone.page_count == 1, "pas de nouvelle page attendue");
+    // remplit explicitement les 64 octets (pas de strcpy : une chaine
+    // de 64 + NUL deborderait d'un chunk de 64 octets de donnees)
+    for (int i = 0; i < 64; i++) big[i] = (char)('A' + (i % 26));
+    CHECK(big[63] == (char)('A' + (63 % 26)),
+          "les 64 octets doivent etre utilisables");
+    heap_free(heap);
+}
+
 void run_all_tests(void) {
     printf("--- Debut des tests ---\n");
     printf("sizeof(ChunkHeader)=%zu sizeof(Value)=%zu sizeof(Instruction)=%zu\n",
@@ -283,6 +351,9 @@ void run_all_tests(void) {
     RUN_TEST(test_heap_is_ptr);
     RUN_TEST(test_bytecode_as_object);
     RUN_TEST(test_loop_bytecode);
+    RUN_TEST(test_free_list_bump_rewind);
+    RUN_TEST(test_free_list_reuse_midpage);
+    RUN_TEST(test_free_list_exact_fit);
     printf("--- %d tests OK ---\n", tests_run);
 }
 

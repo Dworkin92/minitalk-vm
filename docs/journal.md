@@ -7,6 +7,8 @@
 
 ## Réalisé (état courant)
 
+**v0.4 — sweep réel / free-list, 15 tests OK** *(validé sur MinGW le 28/11/2026 ; le heap libère et réutilise réellement la mémoire)*
+
 **v0.3 — NaN-boxing des valeurs, 12 tests OK** *(validé sur MinGW le 31/10/2026 ; `Value` = 64 bits taggués, GC à test de tag O(1))*
 
 **v0.2 — encodage compact 64 bits, 11 tests OK** *(validé sur MinGW le 31/10/2026, compilation sans warning du premier coup ; code publié sur GitHub : `Dworkin92/minitalk-vm`)*
@@ -24,6 +26,22 @@
 ---
 
 ## Historique
+
+### Samedi 28 novembre 2026 (v0.4 : sweep réel / free-list)
+
+- **Chantier 3 réalisé** : le sweep libère désormais **réellement** la mémoire. Fichiers modifiés : `memory.h`, `memory.c`, `test.c` (les 8 autres ne changent pas). Livrés en **cartes de téléchargement individuelles** (première application de la convention de livraison du 31/10).
+- **Design** :
+  - free-list **par page** (`MemoryPage.free_list`), chunks libres chaînés par leur premier mot de données — aucun champ header ajouté, D3 préservée (le parcours `h += h->size` reste cohérent) ;
+  - **fusion (coalescing)** : les runs de chunks morts adjacents fusionnent en un seul gros chunk libre, gratuite grâce au parcours séquentiel du sweep ;
+  - **rembobinage** : un run mort qui touche le sommet recule `free_ptr` au lieu d'entrer en free-list ;
+  - allocation : **free-list d'abord (premier ajuste, avec scission du reliquat si ≥ 16 octets)**, puis bump-pointer ; reliquat &lt; 16 absorbé dans le chunk (slack assumé) ;
+  - **conséquence rendue obligatoire** : `gc_mark` traverse les `OBJ_CODE` (le tableau d'instructions est marqué comme enfant) — depuis que le sweep détruit, un bytecode non racine serait écrasé.
+- **Deux vrais bugs attrapés avant livraison** :
+  1. *(relecture du C)* **entrées de free-list périmées entre cycles GC** : un chunk déjà libéré, re-fusionné au cycle suivant, serait re-chaîné → doublons → chevauchements. Correctif : la free-list est **reconstruite à chaque sweep** (vidée en tête de page ; tout chunk libre est non-marqué donc repart obligatoirement dans un run) ;
+  2. *(simulation)* LIFO de la free-list : le dernier run fermé est en tête de liste — comportement vérifié et assumé, pas de bug.
+- **Validation par simulation JS (2 passes)** : rembobinage, réutilisation en milieu de page, fusion + scission (96→72→24→0), exact fit, slack absorbé, cycles GC répétés, deux runs séparés par un survivant (pas de fausse fusion), **aucun chevauchement** (assertions dédiées), intégrité des survivants.
+- **Nouveaux tests 13-15** : `test_free_list_bump_rewind` (rembobinage + réutilisation), `test_free_list_reuse_midpage` (fusion b+c, réutilisation + reliquat de scission, survivants intacts), `test_free_list_exact_fit` (72 octets exacts dans un run fusionné, 64 octets utilisables) → **15 tests au total**.
+- **À faire côté Jean-Marc** : ✅ **fait** — 14/15 au premier essai (seul échec : un bug dans mon propre test — `strcpy` d'une chaîne trop courte, et latente : 64+NUL aurait débordé le chunk), corrigé et republicé, **15/15 tests OK** au second. Commit v0.4 + push à effectuer.
 
 ### Samedi 31 octobre 2026 — séance 3 (v0.3 : NaN-boxing)
 
@@ -105,14 +123,9 @@
 
 ### Prioritaire
 
-1. **Encodage compact 64 bits** (révision de D2, chantier v0.2) : `Instruction` = `uint64_t` (`opcode 8 | reg 3×4 | flags 4 | immediate 40`), décodage dans `vm_step`, macros assembleuses, test round-trip. Critère : les 10 tests repassent sans modification. *(Fait en premier : chaque opcode futur n'est écrit qu'une fois, dans son format définitif.)*
-2. **NaN-boxing** (`value.h`) : `Value` = `uint64_t` taggué (entier / flottant / pointeur / nil / bool). Remplace `heap_is_ptr` par un test de tag O(1) dans `gc_mark`. Prépare le dispatch typé des opcodes.
-3. **Sweep réel / free-list** : réutiliser les chunks non marqués (le sweep actuel ne rend pas la mémoire).
-
-### Ensuite
-
-4. **Constant pool** : activer `constant_zone` + opcode `LOAD_CONST` (index dans le pool) — porte de sortie des constantes trop grandes pour l'immédiat 40 bits.
-5. **Fenêtre de registres (D8) + `CALL`/`RETURN`** : pile d'exécution, frames, `base`/`top`/`stack_limit` dans la VM, 16 slots par fenêtre + `LOAD_EXT`/`STORE_EXT`, racines GC = pile. Chantier fusionné — voir cahier §10.
+1. **Validation v0.4** (compilation MinGW, 15/15 tests attendus), puis :
+2. **Constant pool** : activer `constant_zone` + opcode `LOAD_CONST` (index dans le pool) — porte de sortie des constantes trop grandes pour l'immédiat 40 bits.
+3. **Fenêtre de registres (D8) + `CALL`/`RETURN`** : pile d'exécution, frames, `base`/`top`/`stack_limit` dans la VM, 16 slots par fenêtre + `LOAD_EXT`/`STORE_EXT`, racines GC = pile. Chantier fusionné — voir cahier §10.
 
 ### Plus tard
 
@@ -123,4 +136,14 @@
 
 ---
 
-*Mise à jour suivante : validation v0.3 (NaN-boxing), puis chantier 3 : sweep réel / free-list.*
+*Mise à jour suivante : session constant pool (chantier 4), puis fenêtre de registres D8.*
+
+---
+
+## Conventions de travail (VM)
+
+- **Livraison de code : uniquement les fichiers modifiés** (consigne du 31/10/2026, clôture de séance) — plus de livraison complète des 10-11 fichiers à chaque version ; économie de tokens et de copier-coller.
+- **Mode de livraison : une carte de téléchargement par fichier** (acté le 31/10/2026) — le canvas de code sert de vue de référence, mais la copie se fait depuis les fichiers téléchargés (identiques octet par octet), jamais depuis la vue rendue (cause première des erreurs de compilation v0.3). Le fichier téléchargé remplace directement son homologue dans `src/`.
+- **Zéro macro multi-lignes** dans le code C (leçon du copier-coller abîmé) : fonctions `static inline` + alias mono-ligne.
+- Validation par simulation JS avant l'écriture du C, puis compilation MinGW par Jean-Marc (critère : tous les tests verts).
+- ASCII pur dans tout le code ; le journal/cahier restent en français avec accents.
