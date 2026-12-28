@@ -7,7 +7,9 @@
 
 ## Réalisé (état courant)
 
-**v0.4 — sweep réel / free-list + OP\_DIV/OP\_MOD, 16 tests OK** *(validé sur MinGW le 28/11/2026 ; le heap libère et réutilise réellement la mémoire, arithmétique entière complète)*
+**v0.5 — constant pool + `LOAD_CONST`, 17 tests OK** *(validé sur MinGW le 28/12/2026 ; `constant_zone` active, porte de sortie des grands entiers et des valeurs non immédiates)*
+
+**v0.4 — sweep réel / free-list + OP_DIV/OP_MOD, 16 tests OK** *(validé sur MinGW le 28/11/2026 ; le heap libère et réutilise réellement la mémoire, arithmétique entière complète)*
 
 **v0.3 — NaN-boxing des valeurs, 12 tests OK** *(validé sur MinGW le 31/10/2026 ; `Value` = 64 bits taggués, GC à test de tag O(1))*
 
@@ -27,6 +29,26 @@
 
 ## Historique
 
+### Lundi 28 décembre 2026 (v0.5 : constant pool + `LOAD_CONST`)
+
+- **Chantier 4 réalisé**. Fichiers modifiés (8) : `types.h`, `memory.h`, `vm.h`, `vm.c`, `loader.h`, `loader.c`, `utils.h`, `test.c`.
+- **Design** :
+  - `OP_LOAD_CONST` (opcode 10) : `R[reg1] = pool[immediate]`, l'immédiat 40 bits servant d'**index** (vérifié aux bornes, diagnostic + arrêt sinon) ;
+  - `vm_load_constants(vm, constants, count)` : alloue le pool dans **`constant_zone`** (nouveau type `OBJ_CONST`), `memcpy` des `Value` ; la VM stocke `constants` + `constant_count` ;
+  - porte de sortie des constantes **> ±549 milliards** (l'immédiat 40 bits) et des **valeurs non immédiates** : doubles, nil, booleans — et plus tard strings/objets ;
+  - NB GC consigné : si des constantes deviennent des pointeurs, le pool devra compter dans les racines du `gc_collect` (comme le `CodeObject`).
+- **Section pédagogique ajoutée au cahier §4.5** (demande de Jean-Marc après l'exploration du 26/12) : pourquoi le NaN-boxing marche (IEEE 754, espace quiet NaN), ce qu'il coûte (densité, pas de `long double` boxé), et la porte de sortie « objets typés du heap » si la densité manque un jour.
+- **Nouveau test 17** `test_load_const` : constante entière **10^12** (impossible en immédiat), double, nil, true, pool dans `constant_zone` → **17 tests au total**.
+- **À faire côté Jean-Marc** : ✅ **fait** — **17/17 tests OK** sur MinGW du premier coup. Commit v0.5 + push à effectuer.
+
+### Dimanche 26 décembre 2026 — exploration « VM concurrente » (piste ÉCARTÉE)
+
+- Jean-Marc a exploré une refonte radicale de la VM : exécution concurrente (threads, mémoire locale/partagée, sémaphores, ticks, swap, ordonnanceur), manipulation directe des types de base (char, int16/32/64, float, double, long double, strings, bytearrays), multiples zones (code, constantes, tas, pile).
+- **Cadrage effectué** : cible backend/serveur concurrent, ticks déterministes ; typage : le NaN-boxing a été réexpliqué en détail et le choix est confirmé — **valeurs universelles dynamiques, langage dynamique**. La réconciliation types denses/dynamisme était identifiée : types de base = objets typés du heap (buffers bruts : bytearrays, typed arrays), la `Value` restant tagguée ; le `long double` vivrait dans le heap.
+- **Décision : piste écartée** (coût/per complexité bien trop élevés pour les projets actuels). On **rester sur le design actuel** : myVM v0.4 (NaN-boxing + GC réel + fenêtre D8 à venir).
+- Ce qui aurait survécu en cas de refonte : encodage compact, heap chunké/free-list, zones, méthode de travail. La discussion reste valable comme point de départ **si** un futur projet exige vraiment la concurrence.
+- Leçon utile : le NaN-boxing mérite une section pédagogique dans le cahier (l'explication IEEE 754 de cette séance) — les valeurs universelles ont un coût (densité mémoire, pas de types bruts) qu'il faut connaître avant d'ajouter des types au langage.
+
 - **Complément v0.4 (suite de séance)** : ajout de **`OP_DIV`/`OP_MOD`** (opcodes 8/9, repérés par Jean-Marc en relisant `types.h` — il manquaient à côté d'ADD/SUB/MUL). Sémantique C99 : division entière tronquée vers zéro (`-20/6 = -3`), reste au signe du dividende (`-20%6 = -2`) ; **diviseur nul → diagnostic + `exit(1)`** (pas d'infini IEEE, même choix strict que MiniTalk ; les exceptions viendront avec la fenêtre D8). Fichiers modifiés : `types.h`, `vm.c`, `utils.h`, `test.c` (nouveau test 16 `test_div_mod` : positifs, négatifs, borne `6/1`). **16 tests au total.** ✅ *Validé sur MinGW le 28/11 au soir : 16/16 OK (après correction d'un bug dans mon propre test — opérandes inversés dans `INST_DIV(8, 2, 1)` : les arguments sont des numéros de registres, pas des constantes ; le diviseur 1 est maintenant chargé explicitement dans R9).*
 
 ### Samedi 28 novembre 2026 (v0.4 : sweep réel / free-list)
@@ -36,7 +58,7 @@
   - free-list **par page** (`MemoryPage.free_list`), chunks libres chaînés par leur premier mot de données — aucun champ header ajouté, D3 préservée (le parcours `h += h->size` reste cohérent) ;
   - **fusion (coalescing)** : les runs de chunks morts adjacents fusionnent en un seul gros chunk libre, gratuite grâce au parcours séquentiel du sweep ;
   - **rembobinage** : un run mort qui touche le sommet recule `free_ptr` au lieu d'entrer en free-list ;
-  - allocation : **free-list d'abord (premier ajuste, avec scission du reliquat si ≥ 16 octets)**, puis bump-pointer ; reliquat &lt; 16 absorbé dans le chunk (slack assumé) ;
+  - allocation : **free-list d'abord (premier ajuste, avec scission du reliquat si ≥ 16 octets)**, puis bump-pointer ; reliquat < 16 absorbé dans le chunk (slack assumé) ;
   - **conséquence rendue obligatoire** : `gc_mark` traverse les `OBJ_CODE` (le tableau d'instructions est marqué comme enfant) — depuis que le sweep détruit, un bytecode non racine serait écrasé.
 - **Deux vrais bugs attrapés avant livraison** :
   1. *(relecture du C)* **entrées de free-list périmées entre cycles GC** : un chunk déjà libéré, re-fusionné au cycle suivant, serait re-chaîné → doublons → chevauchements. Correctif : la free-list est **reconstruite à chaque sweep** (vidée en tête de page ; tout chunk libre est non-marqué donc repart obligatoirement dans un run) ;
@@ -77,7 +99,7 @@
 
 ### Samedi 31 octobre 2026
 
-- **Réordonnancement de la feuille de route** : l'**encodage compact 64 bits** (révision de D2) passe en **chantier 1**, avant le NaN-boxing. Motif (décision de Jean-Marc, validée ensemble) : chaque opcode ajouté par les chantiers futurs (LOAD\_CONST, CALL, NEW\_ARRAY…) ne sera écrit qu'**une seule fois, dans son format définitif** — sinon il faudrait tout réécrire au moment d'une bascule tardive. L'encodage est orthogonal aux autres chantiers (Value, mémoire, appels) donc aucun ne le bloque et il n'en bloque aucun.
+- **Réordonnancement de la feuille de route** : l'**encodage compact 64 bits** (révision de D2) passe en **chantier 1**, avant le NaN-boxing. Motif (décision de Jean-Marc, validée ensemble) : chaque opcode ajouté par les chantiers futurs (LOAD_CONST, CALL, NEW_ARRAY…) ne sera écrit qu'**une seule fois, dans son format définitif** — sinon il faudrait tout réécrire au moment d'une bascule tardive. L'encodage est orthogonal aux autres chantiers (Value, mémoire, appels) donc aucun ne le bloque et il n'en bloque aucun.
 - **Plan v0.2 — encodage compact** :
   - `Instruction` devient un `uint64_t` : `opcode 8 | reg1 4 | reg2 4 | reg3 4 | flags 4 | immediate 40` ;
   - décodage dans `vm_step` (pas de struct reconstituée) ; macros `INST_*` deviennent des assembleuses de mots 64 bits ;
@@ -108,7 +130,7 @@
 - **Debugging (séance chargée)** — trois bugs réels trouvés et corrigés :
   1. *Sortie mojibake* (`Cha├«ne`) : encodage console Windows, réglé côté terminal.
   2. *`0xC0000005` (access violation)* : `gc_mark` déréférençait des **entiers bruts** (`array->data[i] = 100`) comme des pointeurs → ajout de `heap_is_ptr()`, le GC ne suit que les vrais pointeurs du heap.
-  3. *Débordement silencieux* : une allocation &gt; 16 Mo débordait de la page → `heap_alloc` retourne `NULL` + diagnostic.
+  3. *Débordement silencieux* : une allocation > 16 Mo débordait de la page → `heap_alloc` retourne `NULL` + diagnostic.
 - **Leçons de structuration** :
   - `enum` opcode = 4 octets chez MinGW → opcodes en `#define`, champ `opcode` en `uint8_t`.
   - `sizeof(Instruction)` = 16, pas 12 : une struct avec `int64_t` est arrondie au multiple de 8 → champ `flags` + `pad[3]` explicites, taille déterministe testée.
@@ -124,13 +146,11 @@
 ## Reste à faire
 
 ### Prioritaire
-
 1. **Validation v0.4** (compilation MinGW, 15/15 tests attendus), puis :
 2. **Constant pool** : activer `constant_zone` + opcode `LOAD_CONST` (index dans le pool) — porte de sortie des constantes trop grandes pour l'immédiat 40 bits.
 3. **Fenêtre de registres (D8) + `CALL`/`RETURN`** : pile d'exécution, frames, `base`/`top`/`stack_limit` dans la VM, 16 slots par fenêtre + `LOAD_EXT`/`STORE_EXT`, racines GC = pile. Chantier fusionné — voir cahier §10.
 
 ### Plus tard
-
 6. **Objets du langage** : `NEW_ARRAY`, `GET_FIELD`, `SET_FIELD` ; marquage récursif générique des champs par objet.
 7. Dispatch dynamique + tables de méthodes (nature dynamique du langage).
 8. Optimisations GC : générationnel, incrémental.

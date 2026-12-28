@@ -361,6 +361,41 @@ static void test_div_mod(void) {
     vm_free(vm);
 }
 
+
+// 17. Constant pool : LOAD_CONST, porte de sortie des grands entiers
+static void test_load_const(void) {
+    VM* vm = vm_new();
+    Value constants[] = {
+        value_int(1000000000000LL),  // 10^12 : trop grand pour l'immediat 40 bits
+        value_double(2.5),
+        VALUE_NIL,
+        VALUE_TRUE
+    };
+    vm_load_constants(vm, constants, 4);
+    CHECK(heap_is_ptr(vm->heap, vm->constants),
+          "le pool doit vivre dans constant_zone (heap)");
+    CHECK(vm->constant_count == 4, "taille du pool incorrecte");
+
+    Instruction program[] = {
+        /* 0 */ INST_LOAD_CONST(1, 0),   // R1 = 10^12
+        /* 1 */ INST_LOAD_CONST(2, 1),   // R2 = 2.5
+        /* 2 */ INST_LOAD_CONST(3, 2),   // R3 = nil
+        /* 3 */ INST_LOAD_CONST(4, 3),   // R4 = true
+        /* 4 */ INST_HALT
+    };
+    vm_load_bytecode(vm, program, sizeof(program) / sizeof(Instruction));
+    vm_run(vm);
+
+    CHECK(vm->registers[1] == value_int(1000000000000LL),
+          "constante entiere 10^12 mal chargee");
+    CHECK(VALUE_IS_DOUBLE(vm->registers[2]) &&
+          value_as_double(vm->registers[2]) == 2.5,
+          "constante double mal chargee");
+    CHECK(VALUE_IS_NIL(vm->registers[3]), "constante nil mal chargee");
+    CHECK(vm->registers[4] == VALUE_TRUE, "constante true mal chargee");
+    vm_free(vm);
+}
+
 void run_all_tests(void) {
     printf("--- Debut des tests ---\n");
     printf("sizeof(ChunkHeader)=%zu sizeof(Value)=%zu sizeof(Instruction)=%zu\n",
@@ -381,6 +416,7 @@ void run_all_tests(void) {
     RUN_TEST(test_free_list_reuse_midpage);
     RUN_TEST(test_free_list_exact_fit);
     RUN_TEST(test_div_mod);
+    RUN_TEST(test_load_const);
     printf("--- %d tests OK ---\n", tests_run);
 }
 

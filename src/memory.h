@@ -15,6 +15,7 @@
 #define OBJ_ARRAY    3
 #define OBJ_OBJECT   4
 #define OBJ_CODE     5
+#define OBJ_CONST    6   // v0.5 : constant pool (constant_zone)
 
 typedef uint8_t ObjectType;
 

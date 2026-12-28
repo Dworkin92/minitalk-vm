@@ -8,6 +8,8 @@ VM* vm_new(void) {
     for (int i = 0; i < NUM_REGISTERS; i++) vm->registers[i] = VALUE_NIL;
     vm->code_object = NULL;
     vm->ip = 0;
+    vm->constants = NULL;         // v0.5 : aucun pool charge au depart
+    vm->constant_count = 0;
     vm->heap = heap_init();
     return vm;
 }
@@ -61,6 +63,17 @@ void vm_run(VM* vm) {
                 }
                 vm->registers[reg1] = value_int(
                     value_as_int(vm->registers[reg2]) / d);
+                break;
+            }
+            case OP_LOAD_CONST: {   // v0.5 : R[reg1] = pool[idx]
+                int64_t idx = INS_IMM(word);
+                if (idx < 0 || (size_t)idx >= vm->constant_count) {
+                    fprintf(stderr, "vm: index de constant pool hors bornes "
+                            "(%lld sur %zu constantes)\n",
+                            (long long)idx, vm->constant_count);
+                    exit(1);
+                }
+                vm->registers[reg1] = vm->constants[idx];
                 break;
             }
             case OP_MOD: {

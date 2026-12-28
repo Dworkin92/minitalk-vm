@@ -1,21 +1,21 @@
 # myVM — Cahier d'architecture
 
-> VM bytecode pour le langage dynamique miniTalk, en C pur (C99, aucune dépendance).
+> VM bytecode pour le langage dynamique miniTalk, en C pur (C99, aucune dépendance).  
 > Ce document décrit l'état **réellement implémenté et testé** (v0.1, 10/10/2026), **et** la direction validée : depuis le 28/10/2026, la VM évolue d'une VM à registres universels (v0.1) vers un modèle **hybride pile/registres à fenêtres façon Lua** (décision **D8**, spécifiée §10, non encore implémentée). Les sections décrivant l'existant restent celles de v0.1 tant que D8 n'est pas codée et testée.
 
 ## 1. Objectifs
 
 
-| Caractéristique                             | Statut v0.1                                       | Cible (D8)                                                                                           |
-| ------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Instructions **fixes**, taille déterministe | ✅ 16 octets                                       | idem d'abord, puis **encodage compact 64 bits** (révision D2)                                        |
-| Pages mémoire de **16 Mo**                  | ✅                                                 | inchangé                                                                                             |
-| **Registres**                               | ✅ 32 registres universels                         | ⬜ remplacés par **fenêtre de 16 slots** par appel (opérande 4 bits) + `LOAD_EXT`/`STORE_EXT` au-delà |
-| Value 64 bits avec **NaN-boxing**           | ✅ v0.3 (31/10/2026, 12/12 tests)                  | inchangé                                                                                             |
-| Objets alloués dans le **heap**             | ✅ (chunks dans des pages)                         | inchangé                                                                                             |
-| **Constant pool**                           | ⬜ zone réservée (`constant_zone`), pas d'opcode   | inchangé                                                                                             |
-| Modèle d'exécution                          | ✅ registres simples (noyau de base)               | ⬜ **hybride pile/registres inspiré de Lua 5** (fenêtre de registres, §10)                            |
-| **GC mark-and-sweep**                       | ✅ mark O(1) + sweep réel v0.4 (28/11/2026, 15/15) | racines = pile d'exécution (au lieu des registres)                                                   |
+| Caractéristique                             | Statut v0.1                                         | Cible (D8)                                                                                           |
+| ------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Instructions **fixes**, taille déterministe | ✅ 16 octets                                         | idem d'abord, puis **encodage compact 64 bits** (révision D2)                                        |
+| Pages mémoire de **16 Mo**                  | ✅                                                   | inchangé                                                                                             |
+| **Registres**                               | ✅ 32 registres universels                           | ⬜ remplacés par **fenêtre de 16 slots** par appel (opérande 4 bits) + `LOAD_EXT`/`STORE_EXT` au-delà |
+| Value 64 bits avec **NaN-boxing**           | ✅ v0.3 (31/10/2026, 12/12 tests)                   | inchangé                                                                                             |
+| Objets alloués dans le **heap**             | ✅ (chunks dans des pages)                           | inchangé                                                                                             |
+| **Constant pool**                           | ✅ v0.5 (28/12/2026, 17/17 tests)                   | inchangé                                                                                           |
+| Modèle d'exécution                          | ✅ registres simples (noyau de base)                 | ⬜ **hybride pile/registres inspiré de Lua 5** (fenêtre de registres, §10)                            |
+| **GC mark-and-sweep**                       | ✅ mark O(1) + sweep réel v0.4 (28/11/2026, 15/15)  | racines = pile d'exécution (au lieu des registres)                                                   |
 
 
 ## 2. Vue d'ensemble
@@ -108,18 +108,19 @@ typedef uint64_t Instruction;   // un mot de 64 bits
 ### 4.3 Opcodes (v0.1)
 
 
-| Opcode       | Valeur | Sémantique                                                                                                     |
-| ------------ | ------ | -------------------------------------------------------------------------------------------------------------- |
-| `OP_HALT`    | 0      | fin d'exécution                                                                                                |
-| `OP_LOAD`    | 1      | `R[reg1] = immediate`                                                                                          |
-| `OP_ADD`     | 2      | `R[reg1] = R[reg2] + R[reg3]`                                                                                  |
-| `OP_SUB`     | 3      | `R[reg1] = R[reg2] - R[reg3]`                                                                                  |
-| `OP_MUL`     | 4      | `R[reg1] = R[reg2] * R[reg3]`                                                                                  |
-| `OP_JUMP`    | 5      | `ip = immediate`                                                                                               |
-| `OP_JUMP_IF` | 6      | `si R[reg1] == 0 alors ip = immediate`                                                                         |
-| `OP_PRINT`   | 7      | affiche `R[reg1]`                                                                                              |
+| Opcode       | Valeur | Sémantique                             |
+| ------------ | ------ | -------------------------------------- |
+| `OP_HALT`    | 0      | fin d'exécution                        |
+| `OP_LOAD`    | 1      | `R[reg1] = immediate`                  |
+| `OP_ADD`     | 2      | `R[reg1] = R[reg2] + R[reg3]`          |
+| `OP_SUB`     | 3      | `R[reg1] = R[reg2] - R[reg3]`          |
+| `OP_MUL`     | 4      | `R[reg1] = R[reg2] * R[reg3]`          |
+| `OP_JUMP`    | 5      | `ip = immediate`                       |
+| `OP_JUMP_IF` | 6      | `si R[reg1] == 0 alors ip = immediate` |
+| `OP_PRINT`   | 7      | affiche `R[reg1]`                      |
 | `OP_DIV`     | 8      | `R[reg1] = R[reg2] / R[reg3]` — division entière, troncature vers zéro (C99) ; diviseur 0 → diagnostic + arrêt |
-| `OP_MOD`     | 9      | `R[reg1] = R[reg2] % R[reg3]` — reste C99 (signe du dividende) ; diviseur 0 → diagnostic + arrêt               |
+| `OP_MOD`     | 9      | `R[reg1] = R[reg2] % R[reg3]` — reste C99 (signe du dividende) ; diviseur 0 → diagnostic + arrêt |
+| `OP_LOAD_CONST` | 10 | `R[reg1] = constant_pool[immediate]` — index vérifié aux bornes (v0.5) |
 
 
 ### 4.4 Types d'objets (`ObjectType`, 1 octet)
@@ -146,6 +147,26 @@ typedef uint64_t Value;
 #define VALUE_IS_PTR(v)   (!VALUE_IS_DOUBLE(v) && VALUE_TAG(v) == VALUE_TAG_PTR)
 ```
 
+**Pourquoi ça marche (le point de départ : IEEE 754)** — *section pédagogique, ajoutée le 28/12/2026* :
+
+Un `double` occupe 64 bits : 1 signe + 11 bits d'exposant + 52 bits de mantisse. Quand l'exposant vaut `0x7FF` (tous à 1) **et** que la mantisse est non nulle, le mot ne représente *pas un nombre* — c'est « NaN ». Ces mots n'apparaissent quasiment jamais dans des calculs réels : l'espace de rangement qu'ils offrent est donc **gratuit**. Le NaN-boxing l'exploite :
+
+```
+un double "normal" :  exposant != 0x7FF          → c'est un flottant, on n'y touche pas
+un NaN (rare)      :  0x7FF + mantisse != 0     → espace de rangement !
+                     [ tag : 3 bits ][ payload : 48 bits ]
+                      tag 1 = INT, 2 = PTR, 3 = NIL, 4 = TRUE, 5 = FALSE
+```
+
+Concrètement, une seule représentation universelle pour tout ce qui circule (registres, tableaux, future pile) : la valeur *sait* ce qu'elle est, et le test de type est O(1) — trois instructions CPU, sans rien lire d'autre. C'est le modèle de JavaScriptCore, Wren et de nombreuses VMs dynamiques.
+
+**Ce que ce choix coûte** (à connaître avant d'ajouter des types au langage — leçon du 26/12/2026) :
+- chaque valeur pèse 64 bits, même un `char` ou un `int16` (surcoût mémoire pour les données de masse) ;
+- un type plus large qu'un mot (ex. `long double`, 80 bits) ne peut pas être boxé : il doit vivre dans le heap, référencé par un pointeur taggué ;
+- chaque opération re-teste le type à l'exécution.
+
+**La porte de sortie si un jour la densité manque** : les types de base deviennent des **objets typés du heap** (bytearrays, typed arrays bruts : 2 octets par élément pour un `int16`…), la `Value` restant tagguée — le modèle de Python (`array`), Lua (`userdata`), Java (`ByteBuffer`). Le dynamisme est intact : c'est la référence qui est dynamique, pas les données désignées. (C'était la base de la piste « VM concurrente » écartée le 26/12/2026, voir journal.)
+
 **Points de design** (remplace D5 dans le chemin du GC) :
 
 - Un mot est un **double** si exposant ≠ 0x7FF, **ou** mantisse nulle (±infini !), **ou** NaN canonique `VALUE_QNAN`. *Cas limite attrapé par la simulation : sans la clause mantisse nulle, `+inf` était classé taggué.*
@@ -160,7 +181,7 @@ typedef uint64_t Value;
 
 ### 5.1 Zones
 
-Trois zones indépendantes dans le `Heap` : `object_zone`, `constant_zone` (réservée), `code_zone`.
+Trois zones indépendantes dans le `Heap` : `object_zone`, `constant_zone` (réservée), `code_zone`.  
 Chaque zone est un **tableau de 1024 pointeurs de pages** (`pages[1024]`), allouées **à la demande** — pas de liste chaînée : accès O(1) à la page *i*, parcours GC simple et prévisible. Capacité max : 1024 × 16 Mo = **16 Go par zone**.
 
 ### 5.2 Allocation (`heap_alloc`) — bump-pointer
@@ -195,7 +216,7 @@ Aucun `malloc` hors heap pour le code : libération unique via `heap_free()`. La
 | D2  | `Instruction` = 16 o explicites (`flags` + `pad`)                                               | struct avec `int64_t` ⇒ multiple de 8 inévitable ; autant l'expliciter                                                                                                                                                                                                                                 |
 | D3  | `ChunkHeader.size` = taille **totale**                                                          | parcours GC trivial, pas de recalcul                                                                                                                                                                                                                                                                   |
 | D4  | Tableau de pages plutôt que liste chaînée                                                       | O(1), borné, adapté au sweep. **Croissance par doublement** (31/10/2026) : le tableau devient `pages*` + `max_pages` (1024 au départ) ; à saturation, realloc ×2 et copie des pointeurs (coût : 8 Ko→16 Ko de pointeurs, microsecondes, les pages elles-mêmes ne bougent pas → aucun `Value` invalidé) |
-| D5  | `heap_is_ptr` garde-fou du GC                                                                   | protège contre entiers bruts tant que pas de NaN-boxing. **v0.3** : remplacé dans le chemin du GC par le test de tag O(1) ; conservé pour tests/debug                                                                                                                                                  |
+| D5  | `heap_is_ptr` garde-fou du GC                                                                   | protège contre entiers bruts tant que pas de NaN-boxing. **v0.3** : remplacé dans le chemin du GC par le test de tag O(1) ; conservé pour tests/debug                                                                                                                                                    |
 | D6  | Gros objets = **chunks multi-pages** (révisée le 31/10/2026)                                    | une allocation &gt; page occupe *n* slots consécutifs de la table de pages ; l'accès aux données passe par un adressage via la table (`big_chunk_addr`, O(1)) — aucune contiguïté d'adresse requise. Voir §11                                                                                          |
 | D7  | Bytecode = objets dans `code_zone`                                                              | cohérence "tout est objet", métadonnées futures, libération unique                                                                                                                                                                                                                                     |
 | D8  | **(décidée le 28/10/2026, non encore implémentée)** Fenêtre de registres à la Lua + CALL/RETURN | chaque fonction reçoit sa propre fenêtre de slots dans une pile d'exécution unique ; allocation de registres triviale (pile LIFO de slots, pas de coloration) ; fusionne le chantier CALL/RETURN + frames. Voir §10.                                                                                   |
@@ -211,7 +232,8 @@ Aucun `malloc` hors heap pour le code : libération unique via `heap_free()`. La
 
 - ~~Sweep non destructif~~ ✅ réglé en v0.4 (free-list + fusion + rembobinage, 15/15 tests).
 - Pas de `CALL`/`RETURN`, pas de pile de frames *(→ chantier D8, §10)*.
-- Pas de constant pool actif, pas de dispatch dynamique, pas d'opérations sur les doubles dans le bytecode.
+- Constant pool actif v0.5 (validé le 28/12/2026 : 17/17 tests) : `vm_load_constants` + `OP_LOAD_CONST` ; les constantes scalaires (int 48 bits, double, nil, bool) sont supportées ; les constantes-objets (strings, arrays) exigeront de compter le pool dans les racines GC.
+- Pas de dispatch dynamique, pas d'opérations sur les doubles dans le bytecode.
 - Fragmentation possible entre free-list et bump : un run libre adjacent au sommet n'est pas « re-rembobiné » (limite assumée, disparaîtra si besoin).
 
 ## 9. Feuille de route (ordre logique, révisé le 31/10/2026)

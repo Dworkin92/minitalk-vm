@@ -19,6 +19,7 @@ typedef Value Register[NUM_REGISTERS];
 #define OP_PRINT    7
 #define OP_DIV      8   // v0.4 : division entiere (troncature vers zero)
 #define OP_MOD      9   // v0.4 : reste de la division entiere (C99)
+#define OP_LOAD_CONST 10 // v0.5 : R[reg1] = constant_pool[immediate]
 
 // ---- Instruction compacte : 64 bits (D2 revisee, v0.2) ----
 //
