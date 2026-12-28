@@ -44,6 +44,12 @@ static inline Instruction ins_encode(uint8_t op, uint8_t r1, uint8_t r2,
 #define INST_DIV(dst, a, b)      ins_encode(OP_DIV,    (dst), (a),   (b),  0, 0)
 #define INST_MOD(dst, a, b)      ins_encode(OP_MOD,    (dst), (a),   (b),  0, 0)
 #define INST_LOAD_CONST(dst, idx) ins_encode(OP_LOAD_CONST, (dst), 0, 0, 0, (idx))
+// v0.6 : fslot = slot de la fenetre tenant la fonction ; les k arguments
+// sont poses aux slots fslot+1..fslot+k ; le retour atterrit dans fslot.
+#define INST_CALL(fslot, k)   ins_encode(OP_CALL,   (fslot), 0, 0, 0, (k))
+#define INST_RETURN(slot)     ins_encode(OP_RETURN, (slot), 0, 0, 0, 0)
+#define INST_LOAD_EXT(dst, off)  ins_encode(OP_LOAD_EXT,  (dst), 0, 0, 0, (off))
+#define INST_STORE_EXT(src, off) ins_encode(OP_STORE_EXT, (src), 0, 0, 0, (off))
 #define INST_JUMP(addr)          ins_encode(OP_JUMP,   0,     0,    0,    0, (addr))
 #define INST_JUMP_IF(reg, addr)   ins_encode(OP_JUMP_IF, (reg), 0,   0,    0, (addr))
 #define INST_PRINT(reg)          ins_encode(OP_PRINT,  (reg), 0,    0,    0, 0)

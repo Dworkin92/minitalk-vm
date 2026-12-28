@@ -16,6 +16,8 @@
 #define OBJ_OBJECT   4
 #define OBJ_CODE     5
 #define OBJ_CONST    6   // v0.5 : constant pool (constant_zone)
+#define OBJ_CODEBUF  7   // v0.6 : tampon d'instructions BRUT (jamais traverse
+                         //        par gc_mark : ce sont des mots, pas des Value)
 
 typedef uint8_t ObjectType;
 
@@ -29,6 +31,7 @@ typedef struct {
 typedef struct {
     size_t        length;   // nombre d'instructions
     Instruction*  code;     // tableau d'instructions (8 octets chacune)
+    uint16_t      max_stacksize;  // v0.6 (D8) : fenetre max de la fonction
 } CodeObject;
 
 // En-tete de chunk : toujours 8 octets

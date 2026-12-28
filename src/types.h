@@ -5,9 +5,6 @@
 #include <stdbool.h>
 #include "value.h"   // Value (NaN-boxing) vit ici des la v0.3
 
-#define NUM_REGISTERS 32
-typedef Value Register[NUM_REGISTERS];
-
 // Opcodes : #define explicites (1 octet dans l'instruction compacte)
 #define OP_HALT     0
 #define OP_LOAD     1
@@ -20,6 +17,10 @@ typedef Value Register[NUM_REGISTERS];
 #define OP_DIV      8   // v0.4 : division entiere (troncature vers zero)
 #define OP_MOD      9   // v0.4 : reste de la division entiere (C99)
 #define OP_LOAD_CONST 10 // v0.5 : R[reg1] = constant_pool[immediate]
+#define OP_CALL      11 // v0.6 : appel de fonction (fenetre D8)
+#define OP_RETURN    12 // v0.6 : retour de fonction
+#define OP_LOAD_EXT  13 // v0.6 : R[reg1] = base[imm] (fenetre > 16 slots)
+#define OP_STORE_EXT 14 // v0.6 : base[imm] = R[reg1]
 
 // ---- Instruction compacte : 64 bits (D2 revisee, v0.2) ----
 //

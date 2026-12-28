@@ -184,6 +184,14 @@ void gc_mark(Heap* heap, Value v) {
         CodeObject* co = (CodeObject*)ptr;
         gc_mark(heap, value_ptr(co->code));    // le bytecode est un enfant
     }
+    else if (h->type == OBJ_CONST) {
+        // v0.6 : le pool est un tableau de Value ; le nombre d'elements
+        // se deduit de la taille TOTALE du chunk (D3 encore utile)
+        Value* vals = (Value*)ptr;
+        size_t n = (h->size - sizeof(ChunkHeader)) / sizeof(Value);
+        for (size_t i = 0; i < n; i++)
+            gc_mark(heap, vals[i]);
+    }
 }
 
 void gc_mark_roots(Heap* heap, const Value* roots, size_t root_count) {

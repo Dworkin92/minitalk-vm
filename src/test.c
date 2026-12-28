@@ -237,8 +237,8 @@ static void test_bytecode_as_object(void) {
           "les instructions doivent vivre dans le heap");
 
     vm_run(vm);
-    CHECK(vm->registers[3] == value_int(30), "R3 doit valoir int 30");
-    CHECK(VALUE_IS_INT(vm->registers[3]), "R3 doit etre un entier NaN-boxe");
+    CHECK(vm->base[3] == value_int(30), "R3 doit valoir int 30");
+    CHECK(VALUE_IS_INT(vm->base[3]), "R3 doit etre un entier NaN-boxe");
     vm_free(vm);
 }
 
@@ -260,7 +260,7 @@ static void test_loop_bytecode(void) {
     };
     vm_load_bytecode(vm, program, sizeof(program) / sizeof(Instruction));
     vm_run(vm);
-    CHECK(vm->registers[3] == value_int(15), "la somme 0..5 doit valoir 15");
+    CHECK(vm->base[3] == value_int(15), "la somme 0..5 doit valoir 15");
     vm_free(vm);
 }
 
@@ -353,11 +353,11 @@ static void test_div_mod(void) {
     };
     vm_load_bytecode(vm, program, sizeof(program) / sizeof(Instruction));
     vm_run(vm);
-    CHECK(vm->registers[3] == value_int(3), "20 / 6 doit valoir 3");
-    CHECK(vm->registers[4] == value_int(2), "20 % 6 doit valoir 2");
-    CHECK(vm->registers[6] == value_int(-3), "-20 / 6 doit valoir -3 (C99)");
-    CHECK(vm->registers[7] == value_int(-2), "-20 % 6 doit valoir -2 (C99)");
-    CHECK(vm->registers[8] == value_int(6), "6 / 1 doit valoir 6");
+    CHECK(vm->base[3] == value_int(3), "20 / 6 doit valoir 3");
+    CHECK(vm->base[4] == value_int(2), "20 % 6 doit valoir 2");
+    CHECK(vm->base[6] == value_int(-3), "-20 / 6 doit valoir -3 (C99)");
+    CHECK(vm->base[7] == value_int(-2), "-20 % 6 doit valoir -2 (C99)");
+    CHECK(vm->base[8] == value_int(6), "6 / 1 doit valoir 6");
     vm_free(vm);
 }
 
@@ -386,13 +386,151 @@ static void test_load_const(void) {
     vm_load_bytecode(vm, program, sizeof(program) / sizeof(Instruction));
     vm_run(vm);
 
-    CHECK(vm->registers[1] == value_int(1000000000000LL),
+    CHECK(vm->base[1] == value_int(1000000000000LL),
           "constante entiere 10^12 mal chargee");
-    CHECK(VALUE_IS_DOUBLE(vm->registers[2]) &&
-          value_as_double(vm->registers[2]) == 2.5,
+    CHECK(VALUE_IS_DOUBLE(vm->base[2]) &&
+          value_as_double(vm->base[2]) == 2.5,
           "constante double mal chargee");
-    CHECK(VALUE_IS_NIL(vm->registers[3]), "constante nil mal chargee");
-    CHECK(vm->registers[4] == VALUE_TRUE, "constante true mal chargee");
+    CHECK(VALUE_IS_NIL(vm->base[3]), "constante nil mal chargee");
+    CHECK(vm->base[4] == VALUE_TRUE, "constante true mal chargee");
+    vm_free(vm);
+}
+
+
+// 18. CALL/RETURN : fonction double(x), retour dans le slot appelant
+static void test_call_simple(void) {
+    VM* vm = vm_new();
+    Instruction fn_code[] = {
+        INST_ADD(1, 0, 0),      // slot1 = slot0 + slot0 (arg doublé)
+        INST_RETURN(1)
+    };
+    CodeObject* fn = vm_new_function(vm, fn_code, 2, 2);
+    Value constants[] = { value_ptr(fn) };
+    vm_load_constants(vm, constants, 1);
+
+    Instruction program[] = {
+        INST_LOAD(2, 21),       // slot2 = 21 : argument (slot1 + 1)
+        INST_LOAD_CONST(1, 0),  // slot1 = double
+        INST_CALL(1, 1),        // double(21) -> retour dans slot1
+        INST_PRINT(1),
+        INST_HALT
+    };
+    vm_load_bytecode(vm, program, 5);
+    vm_run(vm);
+    CHECK(vm->base[1] == value_int(42), "double(21) doit valoir 42");
+    CHECK(vm->frame_count == 0, "pile de frames non vide apres retour");
+    vm_free(vm);
+}
+
+// 19. Recursion : factorielle(5) = 120 (fenetres imbriquees + self-ref)
+static void test_call_recursive_fact(void) {
+    VM* vm = vm_new();
+    Instruction fact_code[] = {
+        /* 0 */ INST_LOAD_CONST(1, 0),   // slot1 = fact (self)
+        /* 1 */ INST_LOAD(2, 1),         // slot2 = 1
+        /* 2 */ INST_SUB(2, 0, 2),       // slot2 = n - 1 (arg recursif)
+        /* 3 */ INST_JUMP_IF(2, 7),      // si n-1 == 0 -> cas de base
+        /* 4 */ INST_CALL(1, 1),        // fact(n-1) -> retour slot1
+        /* 5 */ INST_MUL(0, 0, 1),      // slot0 = n * fact(n-1)
+        /* 6 */ INST_RETURN(0),
+        /* 7 */ INST_LOAD(0, 1),        // cas de base : slot0 = 1
+        /* 8 */ INST_RETURN(0)
+    };
+    CodeObject* fact = vm_new_function(vm, fact_code, 9, 5);
+    Value constants[] = { value_ptr(fact) };
+    vm_load_constants(vm, constants, 1);
+
+    Instruction program[] = {
+        INST_LOAD(2, 5),
+        INST_LOAD_CONST(1, 0),
+        INST_CALL(1, 1),        // fact(5) -> retour dans slot1
+        INST_PRINT(1),
+        INST_HALT
+    };
+    vm_load_bytecode(vm, program, 5);
+    vm_run(vm);
+    CHECK(vm->base[1] == value_int(120), "fact(5) doit valoir 120");
+    CHECK(vm->frame_count == 0, "frames residuelles : %zu");
+    vm_free(vm);
+}
+
+// 20. Croissance de la pile pendant un appel (fenetre 100 slots)
+static void test_stack_growth(void) {
+    VM* vm = vm_new();
+    Instruction big_code[] = {
+        INST_LOAD(1, 500),
+        INST_STORE_EXT(1, 40),  // base[40] = 500
+        INST_LOAD_EXT(2, 40),   // slot2 = 500
+        INST_ADD(0, 0, 1),      // slot0 = arg + 500
+        INST_ADD(0, 0, 2),      // slot0 = arg + 1000
+        INST_RETURN(0)
+    };
+    CodeObject* big = vm_new_function(vm, big_code, 6, 100);
+    Value constants[] = { value_ptr(big) };
+    vm_load_constants(vm, constants, 1);
+
+    Instruction program[] = {
+        INST_LOAD(2, 7),
+        INST_LOAD_CONST(1, 0),
+        INST_CALL(1, 1),
+        INST_HALT
+    };
+    vm_load_bytecode(vm, program, 4);
+    vm_run(vm);
+    CHECK((size_t)(vm->stack_limit - vm->stack) > VM_STACK_INITIAL,
+          "la pile doit avoir grandi au-dela de 64 slots");
+    CHECK(vm->base[1] == value_int(1007), "big(7) doit valoir 1007");
+    CHECK(vm->base == vm->stack, "la fenetre principale doit etre restauree");
+    vm_free(vm);
+}
+
+// 21. LOAD_EXT / STORE_EXT : acces au-dela des 16 slots de la fenetre
+static void test_load_store_ext(void) {
+    VM* vm = vm_new();
+    Instruction program[] = {
+        INST_LOAD(2, 7),
+        INST_STORE_EXT(2, 20),  // base[20] = 7
+        INST_LOAD(2, 99),       // slot2 ecrase
+        INST_LOAD_EXT(5, 20),   // slot5 = base[20]
+        INST_PRINT(5),
+        INST_HALT
+    };
+    vm_load_bytecode(vm, program, 6);
+    vm_run(vm);
+    CHECK(vm->base[5] == value_int(7), "EXT doit retrouver la valeur");
+    vm_free(vm);
+}
+
+// 22. GC : racines = code + pool + pile ; re-execution apres collect
+static void test_gc_stack_roots(void) {
+    VM* vm = vm_new();
+    Instruction id_code[] = { INST_RETURN(0) };   // id(x) = x
+    CodeObject* id = vm_new_function(vm, id_code, 1, 2);
+    Value constants[] = { value_ptr(id) };
+    vm_load_constants(vm, constants, 1);
+
+    Instruction program[] = {
+        INST_LOAD(2, 42),
+        INST_LOAD_CONST(1, 0),
+        INST_CALL(1, 1),
+        INST_HALT
+    };
+    vm_load_bytecode(vm, program, 4);
+    vm_run(vm);
+    CHECK(vm->base[1] == value_int(42), "id(42) doit valoir 42");
+
+    vm_gc_collect(vm);
+    // si le bytecode de id avait ete libere, une allocation de meme
+    // taille retomberait sur son adresse (free-list first-fit)
+    void* probe = heap_alloc(vm->heap, &vm->heap->code_zone,
+                             1 * sizeof(Instruction), OBJ_CODE);
+    CHECK(probe != (void*)id->code,
+          "le bytecode de id ne doit pas avoir ete libere");
+    CHECK(heap_is_ptr(vm->heap, id->code),
+          "le bytecode de id doit rester dans le heap");
+
+    vm_run(vm);   // re-execution : le code a survecu au GC
+    CHECK(vm->base[1] == value_int(42), "id(42) doit marcher apres le GC");
     vm_free(vm);
 }
 
@@ -417,6 +555,11 @@ void run_all_tests(void) {
     RUN_TEST(test_free_list_exact_fit);
     RUN_TEST(test_div_mod);
     RUN_TEST(test_load_const);
+    RUN_TEST(test_call_simple);
+    RUN_TEST(test_call_recursive_fact);
+    RUN_TEST(test_stack_growth);
+    RUN_TEST(test_load_store_ext);
+    RUN_TEST(test_gc_stack_roots);
     printf("--- %d tests OK ---\n", tests_run);
 }
 

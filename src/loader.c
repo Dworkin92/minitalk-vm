@@ -7,22 +7,37 @@
 //  - un chunk CodeObject (metadonnees)
 //  - un chunk pour le tableau d'instructions (8 octets chacune)
 
-void vm_load_bytecode(VM* vm, const Instruction* bytecode, size_t size) {
+static CodeObject* code_alloc(VM* vm, const Instruction* bytecode,
+                               size_t length, uint16_t max_stacksize) {
     CodeObject* co = (CodeObject*)heap_alloc(
         vm->heap, &vm->heap->code_zone, sizeof(CodeObject), OBJ_CODE);
     if (!co) { fprintf(stderr, "loader: echec allocation CodeObject\n"); exit(1); }
 
+    // v0.6 : OBJ_CODEBUF et pas OBJ_CODE -- gc_mark traverse les OBJ_CODE
+    // en lisant leurs donnees comme un CodeObject ; le tampon d'instructions
+    // contient des mots bruts et ne doit JAMAIS etre traverse (0xC0000005).
+    // Il est marque (protege du sweep) mais sans descendance.
     Instruction* code = (Instruction*)heap_alloc(
-        vm->heap, &vm->heap->code_zone, size * sizeof(Instruction), OBJ_CODE);
+        vm->heap, &vm->heap->code_zone, length * sizeof(Instruction), OBJ_CODEBUF);
     if (!code) { fprintf(stderr, "loader: echec allocation bytecode\n"); exit(1); }
 
-    memcpy(code, bytecode, size * sizeof(Instruction));
+    memcpy(code, bytecode, length * sizeof(Instruction));
 
-    co->length = size;
-    co->code   = code;
+    co->length        = length;
+    co->code          = code;
+    co->max_stacksize = max_stacksize;
+    return co;
+}
 
-    vm->code_object = co;
-    vm->ip = 0;
+// Programme principal : fenetre par defaut de 16 slots
+void vm_load_bytecode(VM* vm, const Instruction* bytecode, size_t size) {
+    vm->code_object = code_alloc(vm, bytecode, size, 16);
+}
+
+// v0.6 : fonction appelable (a boxer via value_ptr, cf loader.h)
+CodeObject* vm_new_function(VM* vm, const Instruction* code, size_t length,
+                            uint16_t max_stacksize) {
+    return code_alloc(vm, code, length, max_stacksize);
 }
 
 // v0.5 : le constant pool vit dans constant_zone (zone dediee du heap).

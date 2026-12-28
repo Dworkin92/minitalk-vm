@@ -7,6 +7,8 @@
 
 ## Réalisé (état courant)
 
+**v0.6 — D8 : fenêtre de registres + CALL/RETURN, 22 tests OK** *(validé sur MinGW le 28/12/2026 ; la VM devient une machine à appels : fenêtres par appel, récursion, croissance de pile, GC racines=pile+pool+code)*
+
 **v0.5 — constant pool + `LOAD_CONST`, 17 tests OK** *(validé sur MinGW le 28/12/2026 ; `constant_zone` active, porte de sortie des grands entiers et des valeurs non immédiates)*
 
 **v0.4 — sweep réel / free-list + OP_DIV/OP_MOD, 16 tests OK** *(validé sur MinGW le 28/11/2026 ; le heap libère et réutilise réellement la mémoire, arithmétique entière complète)*
@@ -28,6 +30,24 @@
 ---
 
 ## Historique
+
+### Lundi 28 décembre 2026, après-midi (v0.6 : D8 — fenêtre de registres + CALL/RETURN)
+
+- **Le grand chantier est réalisé** — la VM devient une machine à appels. Fichiers modifiés (9) : `types.h`, `memory.h`, `memory.c`, `vm.h` (réécrit), `vm.c` (réécrit), `loader.h`, `loader.c`, `utils.h`, `test.c`. **`main.c` et `value.h` ne changent pas.**
+- **Ce qui disparaît** : les 32 registres universels (`Register`, `vm->registers`, `vm->ip`) — tous les accès passent par la fenêtre : `vm->base[slot]`, les opérandes 4 bits devenant des offsets relatifs à `base` (§10 enfin réel).
+- **Implémentation** :
+  - `Frame` C **hors slots** (§10 respecté) : `return_pc`, `caller_base` **en offset**, `caller_code`, `func_slot`. **Le point clé anti-bug : jamais de pointeur vers la pile dans une frame** — la pile est realloc-able (croissance ×2), un `caller_base` pointeur serait invalidé au beau milieu d'une récursion ;
+  - `CALL r_f, k` : fonction au slot `r_f` (PTR `CodeObject`), args aux slots `r_f+1..r_f+k` ; la fenêtre callee démarre à `base + r_f + 1` → ses slots 0..k-1 sont les arguments ; retour posé dans le slot `r_f` du caller ;
+  - `CodeObject.max_stacksize` par prototype (§10) ; croissance de la pile (×2, depuis 64 slots) et des frames (×2, depuis 16) à la demande ;
+  - `LOAD_EXT`/`STORE_EXT` : offset 40 bits via l'immédiat, bornes vérifiées — l'échappatoire des fenêtres > 16 slots ;
+  - `vm_new_function(vm, code, length, max_stacksize)` : fonctions appelables, référencées par `value_ptr(co)` — posées dans le **constant pool** (les constantes peuvent enfin être des fonctions) ;
+  - `vm_gc_collect(vm)` : racines = code + bytecode + pool + **pile entière** ; `gc_mark` apprend à traverser `OBJ_CONST` (le compte d'éléments se déduit de la taille totale du chunk — D3 encore utile). Conservateur sur les fenêtres recyclées : documenté, sûr ;
+  - `vm_load_bytecode` : fenêtre par défaut 16 slots (API préservée).
+- **Simulation complète** (interpréteur VM entier en JS, pas des fragments) : elle a attrapé un bug de scénario (mon `ADD` écrasait le slot d'argument au lieu de l'additionner). Validés : `double(21)=42`, **`fact(5)=120` en récursion**, croissance de pile pendant l'appel + **restauration par offsets** (le vrai piège), 2e appel propre, EXT, GC racines, re-exécution après GC.
+- **Tests** : les 11/12/16/17 passent de `vm->registers` à `vm->base` (comportement constant, programmes inchangés) ; **5 nouveaux tests 18-22** : `test_call_simple`, `test_call_recursive_fact` (récursion !), `test_stack_growth`, `test_load_store_ext`, `test_gc_stack_roots` (le bytecode d'une fonction ne doit pas finir en free-list ; re-exécution après GC) → **22 tests au total**.
+- **Bug attrapé à la validation (le retour du `0xC0000005` !)** : les 21 premiers tests verts, crash d'accès mémoire au test 22. Postmortem : le **tampon d'instructions** était typé `OBJ_CODE` depuis la v0.1 — et depuis la v0.4, `gc_mark` *traverse* les `OBJ_CODE` en lisant leurs données comme un `CodeObject`. Il lisait donc un **mot d'instruction** comme le champ `co->code` et déréférençait du bytecode comme une adresse (le `LOAD_CONST(1,0)` ≈ 0xA08 → écriture près de l'adresse 0 → `0xC0000005`, signature parfaite). Le bug dormait depuis la v0.4 : **aucun test ne marquait jamais un `CodeObject` avant le test 22** — le premier client de la branche `OBJ_CODE` de `gc_mark`. Correctif : nouveau type **`OBJ_CODEBUF`** pour les tampons d'instructions (marqués mais jamais traversés) ; fichiers retouchés : `memory.h`, `loader.c`. Leçon consignée : la simulation JS n'a pas attrapé celui-là — elle modélisait le GC par *noms* de chunks, pas par *types* ; la prochaine simulation GC modélisera le dispatch par type de chunk.
+- **Subtilité connue relevée au passage** (pas un bug aujourd'hui) : les chunks de données d'array (`ArrayObject.elements`) sont typés `OBJ_INT` dans `main.c`/`test.c` alors qu'ils contiennent des `Value` — marqués mais non traversés ; sans effet tant que leurs éléments ne référencent pas d'objets *avec descendance* (arrays imbriqués). À typer proprement (`OBJ_ARRAYBUF` ?) quand les objets du langage arriveront.
+- **À faire côté Jean-Marc** : ✅ **fait** — après le correctif `OBJ_CODEBUF` : **22/22 tests OK** sur MinGW (0.058 s). Commit v0.6 + push à effectuer.
 
 ### Lundi 28 décembre 2026 (v0.5 : constant pool + `LOAD_CONST`)
 

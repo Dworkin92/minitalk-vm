@@ -10,12 +10,12 @@
 | ------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Instructions **fixes**, taille déterministe | ✅ 16 octets                                         | idem d'abord, puis **encodage compact 64 bits** (révision D2)                                        |
 | Pages mémoire de **16 Mo**                  | ✅                                                   | inchangé                                                                                             |
-| **Registres**                               | ✅ 32 registres universels                           | ⬜ remplacés par **fenêtre de 16 slots** par appel (opérande 4 bits) + `LOAD_EXT`/`STORE_EXT` au-delà |
+| **Registres**                               | ✅ v0.6 : fenêtre de 16 slots par appel (D8)        | `LOAD_EXT`/`STORE_EXT` au-delà (v0.6)                                                              |
 | Value 64 bits avec **NaN-boxing**           | ✅ v0.3 (31/10/2026, 12/12 tests)                   | inchangé                                                                                             |
 | Objets alloués dans le **heap**             | ✅ (chunks dans des pages)                           | inchangé                                                                                             |
 | **Constant pool**                           | ✅ v0.5 (28/12/2026, 17/17 tests)                   | inchangé                                                                                           |
-| Modèle d'exécution                          | ✅ registres simples (noyau de base)                 | ⬜ **hybride pile/registres inspiré de Lua 5** (fenêtre de registres, §10)                            |
-| **GC mark-and-sweep**                       | ✅ mark O(1) + sweep réel v0.4 (28/11/2026, 15/15)  | racines = pile d'exécution (au lieu des registres)                                                   |
+| Modèle d'exécution                          | ✅ v0.6 : hybride pile/registres façon Lua 5 (fenêtres) | atteint (D8 implémentée)                                                                          |
+| **GC mark-and-sweep**                       | ✅ mark O(1) + sweep réel v0.4 ; racines = pile+pool+code (v0.6) | atteint                                                                                       |
 
 
 ## 2. Vue d'ensemble
@@ -121,6 +121,10 @@ typedef uint64_t Instruction;   // un mot de 64 bits
 | `OP_DIV`     | 8      | `R[reg1] = R[reg2] / R[reg3]` — division entière, troncature vers zéro (C99) ; diviseur 0 → diagnostic + arrêt |
 | `OP_MOD`     | 9      | `R[reg1] = R[reg2] % R[reg3]` — reste C99 (signe du dividende) ; diviseur 0 → diagnostic + arrêt |
 | `OP_LOAD_CONST` | 10 | `R[reg1] = constant_pool[immediate]` — index vérifié aux bornes (v0.5) |
+| `OP_CALL`    | 11     | appel : `R[reg1]` = fonction (PTR `CodeObject`), args aux slots `reg1+1..reg1+k` (`k` = immédiat) ; fenêtre du callee à `base+reg1+1` ; retour posé dans le slot `reg1` du caller |
+| `OP_RETURN`  | 12     | retour : la valeur du slot `reg1` retourne au caller, fenêtre recyclée |
+| `OP_LOAD_EXT` | 13    | `R[reg1] = base[immédiat]` — accès au-delà des 16 slots de fenêtre |
+| `OP_STORE_EXT` | 14   | `base[immédiat] = R[reg1]` |
 
 
 ### 4.4 Types d'objets (`ObjectType`, 1 octet)
@@ -219,7 +223,7 @@ Aucun `malloc` hors heap pour le code : libération unique via `heap_free()`. La
 | D5  | `heap_is_ptr` garde-fou du GC                                                                   | protège contre entiers bruts tant que pas de NaN-boxing. **v0.3** : remplacé dans le chemin du GC par le test de tag O(1) ; conservé pour tests/debug                                                                                                                                                    |
 | D6  | Gros objets = **chunks multi-pages** (révisée le 31/10/2026)                                    | une allocation &gt; page occupe *n* slots consécutifs de la table de pages ; l'accès aux données passe par un adressage via la table (`big_chunk_addr`, O(1)) — aucune contiguïté d'adresse requise. Voir §11                                                                                          |
 | D7  | Bytecode = objets dans `code_zone`                                                              | cohérence "tout est objet", métadonnées futures, libération unique                                                                                                                                                                                                                                     |
-| D8  | **(décidée le 28/10/2026, non encore implémentée)** Fenêtre de registres à la Lua + CALL/RETURN | chaque fonction reçoit sa propre fenêtre de slots dans une pile d'exécution unique ; allocation de registres triviale (pile LIFO de slots, pas de coloration) ; fusionne le chantier CALL/RETURN + frames. Voir §10.                                                                                   |
+| D8  | **(décidée le 28/10/2026, implémentée v0.6 le 28/12/2026)** Fenêtre de registres à la Lua + CALL/RETURN | chaque fonction reçoit sa propre fenêtre de slots dans une pile d'exécution unique ; allocation de registres triviale (pile LIFO de slots, pas de coloration) ; fusionne le chantier CALL/RETURN + frames. Voir §10. Implémentation v0.6 : `Frame` C hors slots avec `caller_base` en **offset** (la pile est realloc-able), `max_stacksize` par prototype, croissance ×2 de la pile et des frames, `LOAD_EXT`/`STORE_EXT`, `vm_gc_collect` (racines = code + pool + pile entière). |
 
 
 **Notes sur D8** :
@@ -231,7 +235,7 @@ Aucun `malloc` hors heap pour le code : libération unique via `heap_free()`. La
 ## 8. Limitations connues (v0.1)
 
 - ~~Sweep non destructif~~ ✅ réglé en v0.4 (free-list + fusion + rembobinage, 15/15 tests).
-- Pas de `CALL`/`RETURN`, pas de pile de frames *(→ chantier D8, §10)*.
+- `CALL`/`RETURN`/fenêtres écrits v0.6 (28/12/2026), en attente de validation. Le GC VM est **conservateur** sur les fenêtres recyclées (des valeurs mortes peuvent rester marquées un cycle) — sûr, à affiner avec `top` si le besoin apparaît.
 - Constant pool actif v0.5 (validé le 28/12/2026 : 17/17 tests) : `vm_load_constants` + `OP_LOAD_CONST` ; les constantes scalaires (int 48 bits, double, nil, bool) sont supportées ; les constantes-objets (strings, arrays) exigeront de compter le pool dans les racines GC.
 - Pas de dispatch dynamique, pas d'opérations sur les doubles dans le bytecode.
 - Fragmentation possible entre free-list et bump : un run libre adjacent au sommet n'est pas « re-rembobiné » (limite assumée, disparaîtra si besoin).
@@ -246,7 +250,7 @@ Aucun `malloc` hors heap pour le code : libération unique via `heap_free()`. La
 6. **`NEW_ARRAY`, `GET_FIELD`, `SET_FIELD`** et objets du langage.
 7. **Chunks multi-pages** (§11) : allocations &gt; 16 Mo via slots de table consécutifs + `big_chunk_addr` ; croissance de la table par doublement.
 
-## 10. D8 — Fenêtre de registres (spécification à implémenter)
+## 10. D8 — Fenêtre de registres (implémentée v0.6 le 28/12/2026, en attente de validation)
 
 Modèle hybride pile/registres inspiré de Lua 5 : une **pile physique unique** de `Value`, découpée en fenêtres par appel de fonction.
 
