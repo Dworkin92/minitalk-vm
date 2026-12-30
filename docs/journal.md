@@ -7,6 +7,8 @@
 
 ## Réalisé (état courant)
 
+**v0.7 — objets du langage (arrays), 24 tests OK** *(validé sur MinGW le 30/12/2026 ; `NEW_ARRAY`/`ARRAY_GET`/`ARRAY_SET`/`ARRAY_LEN`, `OBJ_ARRAYBUF`, arrays imbriqués correctement collectés)*
+
 **v0.6 — D8 : fenêtre de registres + CALL/RETURN, 22 tests OK** *(validé sur MinGW le 28/12/2026 ; la VM devient une machine à appels : fenêtres par appel, récursion, croissance de pile, GC racines=pile+pool+code)*
 
 **v0.5 — constant pool + `LOAD_CONST`, 17 tests OK** *(validé sur MinGW le 28/12/2026 ; `constant_zone` active, porte de sortie des grands entiers et des valeurs non immédiates)*
@@ -30,6 +32,16 @@
 ---
 
 ## Historique
+
+### Mercredi 30 décembre 2026 (v0.7 : objets du langage — arrays)
+
+- **Chantier 5 réalisé** (§9 item 6). Fichiers modifiés (7) : `types.h`, `memory.h`, `memory.c`, `vm.c`, `utils.h`, `test.c`, `main.c` (bannière enfin à jour + type du chunk elements). `value.h`, `vm.h`, `loader.h/c` ne changent pas.
+- **Nouveaux opcodes** : `OP_NEW_ARRAY` (15, taille dans l'immédiat, éléments initialisés à nil), `OP_ARRAY_GET` (16, index dans un slot, type + bornes vérifiés), `OP_ARRAY_SET` (17), `OP_ARRAY_LEN` (18). Le bytecode sait désormais créer et manipuler des structures de données.
+- **`OBJ_ARRAYBUF` (type 8)** pour les chunks de données d'array : `Value[]` **traversés par `gc_mark`** (comme le pool de constantes) — la « subtilité connue » du 28/12 est réglée proprement : les arrays imbriqués sont correctement collectés.
+- **Bug latent attrapé à la relecture** (le 2e du genre !) : depuis la v0.4, `gc_mark` sur un `OBJ_ARRAY` marquait les *valeurs* des éléments mais **jamais le chunk `elements` lui-même** → un sweep réel pouvait libérer le buffer d'un array vivant (`arr->elements` dangling). Jamais tiré car aucun test ne réutilisait la mémoire après un `gc_collect` sur un array. Correctif : `gc_mark(heap, value_ptr(arr->elements))` explicite. Leçon : le pattern « on traverse les enfants » doit toujours se demander *qui marque le conteneur des enfants*.
+- **Tests 23-24** : `test_new_array_ops` (création, SET/GET, LEN, élément non écrit = nil, array dans le heap) ; `test_gc_nested_arrays` — array dans array (PTR dans un chunk `ARRAYBUF`), garbage isolé et **recyclé** (le probe doit retomber sur son adresse), inner intact et toujours atteignable par `outer[0]` → **24 tests au total**.
+- **Validation par simulation** : programmes des tests + scénario GC imbriqué par trace — et leçon de methodologie : la simulation n'avait pas pu attraper le bug du chunk elements (elle modélisait le GC par objets, pas par chunks) ; c'est la relecture C qui l'a trouvé. Prochaine évolution de la simulation : modéliser le heap par chunks avec types.
+- **À faire côté Jean-Marc** : ✅ **fait** — après correction des macros `ARRAY_*` (immédiat manquant, attrapé par le compilateur MinGW) : **24/24 tests OK** (0.061 s). Commit v0.7 + push à effectuer.
 
 ### Lundi 28 décembre 2026, après-midi (v0.6 : D8 — fenêtre de registres + CALL/RETURN)
 
@@ -178,7 +190,7 @@
 
 ---
 
-*Mise à jour suivante : session constant pool (chantier 4), puis fenêtre de registres D8.*
+*Mise à jour suivante : dernier chantier du cahier — §11, chunks multi-pages (allocations > 16 Mo).*
 
 ---
 

@@ -224,6 +224,96 @@ void vm_run(VM* vm) {
                 break;
             }
 
+            case OP_NEW_ARRAY: {
+                int64_t n = INS_IMM(word);
+                if (n < 0) {
+                    fprintf(stderr, "vm: taille de tableau negative (%lld)\n",
+                            (long long)n);
+                    exit(1);
+                }
+                ArrayObject* arr = (ArrayObject*)heap_alloc(
+                    vm->heap, &vm->heap->object_zone,
+                    sizeof(ArrayObject), OBJ_ARRAY);
+                if (!arr) { fprintf(stderr, "vm: echec NEW_ARRAY\n"); exit(1); }
+                arr->length   = n;
+                arr->elements = (Value*)heap_alloc(
+                    vm->heap, &vm->heap->object_zone,
+                    (size_t)n * sizeof(Value), OBJ_ARRAYBUF);
+                if (!arr->elements) { fprintf(stderr, "vm: echec NEW_ARRAY\n"); exit(1); }
+                for (int64_t i = 0; i < n; i++)
+                    arr->elements[i] = VALUE_NIL;
+                R[reg1] = value_ptr(arr);
+                break;
+            }
+
+            case OP_ARRAY_GET: {   // R[reg1] = array(R[reg2])[int(R[reg3])]
+                Value av = R[reg2];
+                if (!VALUE_IS_PTR(av)) {
+                    fprintf(stderr, "vm: ARRAY_GET sur une valeur non pointeur\n");
+                    exit(1);
+                }
+                ArrayObject* arr = (ArrayObject*)value_as_ptr(av);
+                ChunkHeader* ah = (ChunkHeader*)arr - 1;
+                if (ah->type != OBJ_ARRAY) {
+                    fprintf(stderr, "vm: ARRAY_GET sur un non-array\n");
+                    exit(1);
+                }
+                if (!VALUE_IS_INT(R[reg3])) {
+                    fprintf(stderr, "vm: index de tableau non entier\n");
+                    exit(1);
+                }
+                int64_t i = value_as_int(R[reg3]);
+                if (i < 0 || i >= arr->length) {
+                    fprintf(stderr, "vm: index %lld hors bornes (0..%lld)\n",
+                            (long long)i, (long long)(arr->length - 1));
+                    exit(1);
+                }
+                R[reg1] = arr->elements[i];
+                break;
+            }
+
+            case OP_ARRAY_SET: {   // array(R[reg1])[int(R[reg2])] = R[reg3]
+                Value av = R[reg1];
+                if (!VALUE_IS_PTR(av)) {
+                    fprintf(stderr, "vm: ARRAY_SET sur une valeur non pointeur\n");
+                    exit(1);
+                }
+                ArrayObject* arr = (ArrayObject*)value_as_ptr(av);
+                ChunkHeader* ah = (ChunkHeader*)arr - 1;
+                if (ah->type != OBJ_ARRAY) {
+                    fprintf(stderr, "vm: ARRAY_SET sur un non-array\n");
+                    exit(1);
+                }
+                if (!VALUE_IS_INT(R[reg2])) {
+                    fprintf(stderr, "vm: index de tableau non entier\n");
+                    exit(1);
+                }
+                int64_t i = value_as_int(R[reg2]);
+                if (i < 0 || i >= arr->length) {
+                    fprintf(stderr, "vm: index %lld hors bornes (0..%lld)\n",
+                            (long long)i, (long long)(arr->length - 1));
+                    exit(1);
+                }
+                arr->elements[i] = R[reg3];
+                break;
+            }
+
+            case OP_ARRAY_LEN: {
+                Value av = R[reg2];
+                if (!VALUE_IS_PTR(av)) {
+                    fprintf(stderr, "vm: ARRAY_LEN sur une valeur non pointeur\n");
+                    exit(1);
+                }
+                ArrayObject* arr = (ArrayObject*)value_as_ptr(av);
+                ChunkHeader* ah = (ChunkHeader*)arr - 1;
+                if (ah->type != OBJ_ARRAY) {
+                    fprintf(stderr, "vm: ARRAY_LEN sur un non-array\n");
+                    exit(1);
+                }
+                R[reg1] = value_int(arr->length);
+                break;
+            }
+
             case OP_LOAD_EXT:    // R[reg1] = base[imm]
             case OP_STORE_EXT: { // base[imm] = R[reg1]
                 int64_t off = INS_IMM(word);

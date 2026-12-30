@@ -170,7 +170,7 @@ static void test_gc_mixed_array(void) {
                                   sizeof(ArrayObject), OBJ_ARRAY);
     arr->length = 3;
     arr->elements = heap_alloc(heap, &heap->object_zone,
-                              3 * sizeof(Value), OBJ_INT);
+                              3 * sizeof(Value), OBJ_ARRAYBUF);
     char* cible = heap_alloc(heap, &heap->object_zone, 10, OBJ_STRING);
     strcpy(cible, "vive");
     arr->elements[0] = value_int(100);      // entiers : ne doivent PAS
@@ -534,6 +534,80 @@ static void test_gc_stack_roots(void) {
     vm_free(vm);
 }
 
+
+// 23. Objets du langage : NEW_ARRAY / ARRAY_SET / ARRAY_GET / ARRAY_LEN
+static void test_new_array_ops(void) {
+    VM* vm = vm_new();
+    Instruction program[] = {
+        INST_NEW_ARRAY(1, 3),       // slot1 = array[3] de nil
+        INST_LOAD(2, 0),            // slot2 = index 0
+        INST_LOAD(3, 10),           // slot3 = 10
+        INST_ARRAY_SET(1, 2, 3),    // arr[0] = 10
+        INST_LOAD(2, 2),            // slot2 = index 2
+        INST_ARRAY_SET(1, 2, 3),    // arr[2] = 10
+        INST_ARRAY_GET(4, 1, 2),    // slot4 = arr[2]
+        INST_LOAD(2, 0),
+        INST_ARRAY_GET(5, 1, 2),    // slot5 = arr[0]
+        INST_ARRAY_LEN(6, 1),       // slot6 = 3
+        INST_LOAD(2, 1),
+        INST_ARRAY_GET(7, 1, 2),    // slot7 = arr[1] : jamais ecrit -> nil
+        INST_HALT
+    };
+    vm_load_bytecode(vm, program, 13);
+    vm_run(vm);
+    CHECK(vm->base[4] == value_int(10) && vm->base[5] == value_int(10),
+          "ARRAY_GET doit relire les valeurs posees");
+    CHECK(vm->base[6] == value_int(3), "ARRAY_LEN doit valoir 3");
+    CHECK(VALUE_IS_NIL(vm->base[7]),
+          "un element non ecrit doit etre nil");
+    CHECK(heap_is_ptr(vm->heap, value_as_ptr(vm->base[1])),
+          "l'array doit vivre dans le heap");
+    vm_free(vm);
+}
+
+// 24. GC : array imbrique (PTR dans chunk ARRAYBUF), garbage collecte
+static void test_gc_nested_arrays(void) {
+    VM* vm = vm_new();
+    Instruction program[] = {
+        INST_NEW_ARRAY(1, 2),       // slot1 = inner
+        INST_NEW_ARRAY(2, 2),       // slot2 = outer
+        INST_LOAD(3, 0),            // slot3 = index 0
+        INST_ARRAY_SET(2, 3, 1),    // outer[0] = inner : PTR dans un ARRAYBUF
+        INST_LOAD(4, 7),
+        INST_ARRAY_SET(1, 3, 4),    // inner[0] = 7
+        INST_NEW_ARRAY(5, 2),       // slot5 = garbage
+        INST_HALT
+    };
+    vm_load_bytecode(vm, program, 8);
+    vm_run(vm);
+
+    Value inner = vm->base[1];
+    Value outer = vm->base[2];
+    Value garbage = vm->base[5];     // sauvegarde avant de rendre le slot mort
+    vm->base[5] = value_int(0);      // le garbage devient inaccessible
+
+    vm_gc_collect(vm);
+
+    // inner et outer vivent : une allocation de meme taille ne doit pas
+    // retomber sur leurs chunks (free-list first-fit / rembobinage)
+    ArrayObject* probe = heap_alloc(vm->heap, &vm->heap->object_zone,
+                                    sizeof(ArrayObject), OBJ_ARRAY);
+    CHECK(probe != (ArrayObject*)value_as_ptr(inner),
+          "inner ne doit pas avoir ete libere");
+    CHECK(probe != (ArrayObject*)value_as_ptr(outer),
+          "outer ne doit pas avoir ete libere");
+    CHECK(probe == (ArrayObject*)value_as_ptr(garbage),
+          "le garbage doit avoir ete recycle (free-list ou rembobinage)");
+    // inner est intact et toujours atteignable a travers outer[0]
+    ArrayObject* oarr = (ArrayObject*)value_as_ptr(outer);
+    ArrayObject* iarr = (ArrayObject*)value_as_ptr(oarr->elements[0]);
+    CHECK((ArrayObject*)value_as_ptr(inner) == iarr,
+          "outer[0] doit toujours designer inner");
+    CHECK(iarr->elements[0] == value_int(7),
+          "inner[0] doit valoir 7 apres le GC");
+    vm_free(vm);
+}
+
 void run_all_tests(void) {
     printf("--- Debut des tests ---\n");
     printf("sizeof(ChunkHeader)=%zu sizeof(Value)=%zu sizeof(Instruction)=%zu\n",
@@ -560,6 +634,8 @@ void run_all_tests(void) {
     RUN_TEST(test_stack_growth);
     RUN_TEST(test_load_store_ext);
     RUN_TEST(test_gc_stack_roots);
+    RUN_TEST(test_new_array_ops);
+    RUN_TEST(test_gc_nested_arrays);
     printf("--- %d tests OK ---\n", tests_run);
 }
 

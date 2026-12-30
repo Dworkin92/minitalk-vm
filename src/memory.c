@@ -177,6 +177,10 @@ void gc_mark(Heap* heap, Value v) {
 
     if (h->type == OBJ_ARRAY) {
         ArrayObject* arr = (ArrayObject*)ptr;
+        // v0.7 (bug latent v0.4-v0.6) : le CHUNK des elements doit etre
+        // marque explicitement -- sinon le sweep reel le liberait alors
+        // que l'array vit encore (dangling arr->elements).
+        gc_mark(heap, value_ptr(arr->elements));
         for (int64_t i = 0; i < arr->length; i++)
             gc_mark(heap, arr->elements[i]);   // seuls les TAG_PTR descendent
     }
@@ -187,6 +191,13 @@ void gc_mark(Heap* heap, Value v) {
     else if (h->type == OBJ_CONST) {
         // v0.6 : le pool est un tableau de Value ; le nombre d'elements
         // se deduit de la taille TOTALE du chunk (D3 encore utile)
+        Value* vals = (Value*)ptr;
+        size_t n = (h->size - sizeof(ChunkHeader)) / sizeof(Value);
+        for (size_t i = 0; i < n; i++)
+            gc_mark(heap, vals[i]);
+    }
+    else if (h->type == OBJ_ARRAYBUF) {
+        // v0.7 : donnees d'array = Value[] ; meme traversal que le pool
         Value* vals = (Value*)ptr;
         size_t n = (h->size - sizeof(ChunkHeader)) / sizeof(Value);
         for (size_t i = 0; i < n; i++)

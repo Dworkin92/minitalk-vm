@@ -21,6 +21,10 @@
 #define OP_RETURN    12 // v0.6 : retour de fonction
 #define OP_LOAD_EXT  13 // v0.6 : R[reg1] = base[imm] (fenetre > 16 slots)
 #define OP_STORE_EXT 14 // v0.6 : base[imm] = R[reg1]
+#define OP_NEW_ARRAY 15 // v0.7 : R[reg1] = nouvel ArrayObject de (imm) elements
+#define OP_ARRAY_GET 16 // v0.7 : R[reg1] = R[reg2][int(R[reg3])]
+#define OP_ARRAY_SET 17 // v0.7 : R[reg1][int(R[reg2])] = R[reg3]
+#define OP_ARRAY_LEN 18 // v0.7 : R[reg1] = longueur de R[reg2]
 
 // ---- Instruction compacte : 64 bits (D2 revisee, v0.2) ----
 //

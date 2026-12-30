@@ -18,6 +18,7 @@
 #define OBJ_CONST    6   // v0.5 : constant pool (constant_zone)
 #define OBJ_CODEBUF  7   // v0.6 : tampon d'instructions BRUT (jamais traverse
                          //        par gc_mark : ce sont des mots, pas des Value)
+#define OBJ_ARRAYBUF 8   // v0.7 : donnees d'array = Value[] (traversees par gc_mark)
 
 typedef uint8_t ObjectType;
 

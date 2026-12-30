@@ -125,6 +125,10 @@ typedef uint64_t Instruction;   // un mot de 64 bits
 | `OP_RETURN`  | 12     | retour : la valeur du slot `reg1` retourne au caller, fenêtre recyclée |
 | `OP_LOAD_EXT` | 13    | `R[reg1] = base[immédiat]` — accès au-delà des 16 slots de fenêtre |
 | `OP_STORE_EXT` | 14   | `base[immédiat] = R[reg1]` |
+| `OP_NEW_ARRAY` | 15  | `R[reg1]` = PTR vers nouvel `ArrayObject` de (immédiat) éléments, initialisés à nil (v0.7) |
+| `OP_ARRAY_GET` | 16 | `R[reg1] = array(R[reg2])[int(R[reg3])]` — type et bornes vérifiés |
+| `OP_ARRAY_SET` | 17 | `array(R[reg1])[int(R[reg2])] = R[reg3]` |
+| `OP_ARRAY_LEN` | 18 | `R[reg1] = int(longueur)` |
 
 
 ### 4.4 Types d'objets (`ObjectType`, 1 octet)
@@ -247,7 +251,7 @@ Aucun `malloc` hors heap pour le code : libération unique via `heap_free()`. La
 3. **Free-list** : sweep qui rend réellement la mémoire.
 4. **Constant pool + `LOAD_CONST`** (`constant_zone` déjà là) — devient aussi la porte de sortie des constantes trop grandes pour l'immédiat 40 bits.
 5. **Fenêtre de registres (D8) + `CALL`/`RETURN`** : pile d'exécution, frames, `base`/`top`/`stack_limit` dans la VM, racines GC = pile.
-6. **`NEW_ARRAY`, `GET_FIELD`, `SET_FIELD`** et objets du langage.
+6. **`NEW_ARRAY`, `GET_FIELD`, `SET_FIELD`** et objets du langage. *Fait en v0.7 (28/12/2026, arrays : `NEW_ARRAY`/`ARRAY_GET`/`ARRAY_SET`/`ARRAY_LEN` + `OBJ_ARRAYBUF`) — champs d'objets (strings, hashes) à venir.*
 7. **Chunks multi-pages** (§11) : allocations &gt; 16 Mo via slots de table consécutifs + `big_chunk_addr` ; croissance de la table par doublement.
 
 ## 10. D8 — Fenêtre de registres (implémentée v0.6 le 28/12/2026, en attente de validation)
